@@ -7,9 +7,11 @@ package com.sumirelabs.pulsar.mixin;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 
 import com.sumirelabs.pulsar.api.FaceLightInfo;
 import com.sumirelabs.pulsar.api.RawLightAccess;
+import com.sumirelabs.pulsar.dynamic.DynamicLightWorld;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.util.math.BlockPos;
@@ -23,7 +25,16 @@ import net.minecraftforge.fml.relauncher.SideOnly;
  * through the facing-aware path ({@code MixinBlockFaceLight}).
  */
 @Mixin(World.class)
-public abstract class MixinWorldRenderLight implements RawLightAccess {
+public abstract class MixinWorldRenderLight implements RawLightAccess, DynamicLightWorld {
+
+    @Unique private volatile boolean pulsar$receivedDynamicLight;
+
+    public boolean pulsar$hasReceivedDynamicLight() {
+        return pulsar$receivedDynamicLight;
+    }
+    public void pulsar$markDynamicLightReceived() {
+        pulsar$receivedDynamicLight = true;
+    }
 
     @Shadow
     public abstract int getLightFor(EnumSkyBlock lightType, BlockPos pos);

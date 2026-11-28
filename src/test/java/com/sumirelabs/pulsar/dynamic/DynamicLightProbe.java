@@ -245,7 +245,13 @@ public final class DynamicLightProbe {
         // Real client query hooks, including the vanilla mesh snapshot cache.
         set(World.class, world, "isRemote", true);
         set(DynamicLightClient.class, null, "owner", world);
-        set(DynamicLightClient.class, null, "fields", Map.of(1, field));
+        var renderWorld = (DynamicLightWorld) (Object) world;
+        check(!renderWorld.pulsar$hasReceivedDynamicLight(), "New world already marked as lit");
+        try (var empty = DynamicLightClient.beginMesh()) {
+            set(DynamicLightClient.class, null, "fields", Map.of(1, field));
+            check(renderWorld.pulsar$hasReceivedDynamicLight(), "First field did not enable mesh lookups");
+            check(DynamicLightClient.light(world, 8, 72, 8) == 0, "First field changed an in-flight empty mesh");
+        }
         check(world.getLightFor(EnumSkyBlock.BLOCK, POS) == 0, "Client overlay mutated raw light");
         check((world.getCombinedLight(POS, 0) >>> 4 & 15) == 15, "World render light missing");
         var cache = new ChunkCache(world, POS.add(-1, -1, -1), POS.add(1, 1, 1), 1);
@@ -735,6 +741,8 @@ public final class DynamicLightProbe {
             DynamicLightClient.apply(packet, handler, world, handler);
             check(DynamicLightClient.sample(world, 11, 72, 8) > 0,
                 "Packet removal changed an in-flight mesh generation");
+            check(DynamicLightClient.light(world, 11, 72, 8) > 0,
+                "Final light disappeared partway through a lit mesh");
         }
         check(DynamicLightClient.sample(world, 11, 72, 8) == 0, "Removed light survived in published view");
         var renderChunk = net.minecraft.client.renderer.chunk.RenderChunk.class;

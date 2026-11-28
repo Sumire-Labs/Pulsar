@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Reduce terrain mesh rebuild cost in Forge's `VertexLighterSmoothAo` by reusing
   sampled opacity and sharing corner occlusion checks between sky and block light.
+- Skip dynamic light lookups during rendering until the world receives its first
+  dynamic light source, reducing terrain rebuild cost when Dynamic Lights are off.
 
 ## [0.7.5-beta]
 

@@ -45,6 +45,9 @@ public final class DynamicLightClient {
     private static volatile ReadView publication = new ReadView(null, Map.of(), false, false, Map.of());
     /** Publish one complete generation; mesh workers must never pair a new field with an old position. */
     static void publish() {
+        if (!fields.isEmpty() && owner instanceof DynamicLightWorld dynamicWorld
+            && !dynamicWorld.pulsar$hasReceivedDynamicLight())
+            dynamicWorld.pulsar$markDynamicLightReceived();
         publication = new ReadView(owner, fields, rgb, projected, renderSources);
     }
     private static final ThreadLocal<ReadView> MESH_VIEW = new ThreadLocal<>();
@@ -55,9 +58,10 @@ public final class DynamicLightClient {
         private MeshScope() {
             previous = MESH_VIEW.get();
             if (previous == null) {
-                MESH_VIEW.set(publication);
-                var cache = CELL_CACHE.get();
-                Arrays.fill(cache.valid, false);
+                ReadView view = publication;
+                MESH_VIEW.set(view);
+                if (!view.fields.isEmpty())
+                    Arrays.fill(CELL_CACHE.get().valid, false);
             }
         }
         @Override
@@ -111,23 +115,26 @@ public final class DynamicLightClient {
     }
     public static int sample(World world, int x, int y, int z) {
         ReadView view = MESH_VIEW.get();
-        if (view == null)
-            view = publication;
-        if (world == null || world != view.world || view.fields.isEmpty())
+        if (view != null)
+            return view.fields.isEmpty() ? 0 : sampleMesh(view, world, x, y, z);
+        return samplePublished(publication, world, x, y, z);
+    }
+    private static int samplePublished(ReadView view, World world, int x, int y, int z) {
+        return world == null || world != view.world || view.fields.isEmpty() ? 0 : sampleCell(view, x, y, z);
+    }
+    private static int sampleMesh(ReadView view, World world, int x, int y, int z) {
+        if (world == null || world != view.world)
             return 0;
-        if (MESH_VIEW.get() != null) {
-            CellCache cache = CELL_CACHE.get();
-            int i = (x * 31 + y * 103 + z * 317) & (cache.valid.length - 1);
-            if (!cache.valid[i] || cache.x[i] != x || cache.y[i] != y || cache.z[i] != z) {
-                cache.value[i] = sampleCell(view, x, y, z);
-                cache.x[i] = x;
-                cache.y[i] = y;
-                cache.z[i] = z;
-                cache.valid[i] = true;
-            }
-            return cache.value[i];
+        CellCache cache = CELL_CACHE.get();
+        int i = (x * 31 + y * 103 + z * 317) & (cache.valid.length - 1);
+        if (!cache.valid[i] || cache.x[i] != x || cache.y[i] != y || cache.z[i] != z) {
+            cache.value[i] = sampleCell(view, x, y, z);
+            cache.x[i] = x;
+            cache.y[i] = y;
+            cache.z[i] = z;
+            cache.valid[i] = true;
         }
-        return sampleCell(view, x, y, z);
+        return cache.value[i];
     }
     private static int sampleCell(ReadView view, int x, int y, int z) {
         int value = 0;
@@ -154,10 +161,22 @@ public final class DynamicLightClient {
         return DynamicLightField.brightness(cell, view == null ? publication.projected : view.projected);
     }
     public static int light(World world, int x, int y, int z) {
+        // Marked before the first nonempty publication and never cleared: a running
+        // mesh or entity scope may still be using a field after the last torch is removed.
+        if (world instanceof DynamicLightWorld dynamicWorld && !dynamicWorld.pulsar$hasReceivedDynamicLight())
+            return 0;
+        // A terrain mesh pins one publication and never uses an entity draw's light.
+        ReadView mesh = MESH_VIEW.get();
+        if (mesh != null) {
+            if (mesh.fields.isEmpty())
+                return 0;
+            return DynamicLightField.brightness(sampleMesh(mesh, world, x, y, z), mesh.projected);
+        }
         Integer objectLight = com.sumirelabs.pulsar.rgb.DynamicObjectLight.blockLight(world);
         if (objectLight != null)
             return objectLight;
-        return brightness(sample(world, x, y, z));
+        ReadView view = publication;
+        return DynamicLightField.brightness(samplePublished(view, world, x, y, z), view.projected);
     }
     public static void reset() {
         DynamicLightRebuilds.clear();
