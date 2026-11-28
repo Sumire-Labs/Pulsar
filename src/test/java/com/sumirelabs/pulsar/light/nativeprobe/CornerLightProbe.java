@@ -12,6 +12,7 @@ import net.minecraft.init.*;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.IBlockAccess;
+import net.minecraftforge.client.model.pipeline.BlockInfo;
 /** Isolated A/B probe for all three real rendering paths, including optional Celeritas. */
 @SuppressWarnings("unchecked")
 public final class CornerLightProbe {
@@ -104,6 +105,42 @@ public final class CornerLightProbe {
             }
         return result;
     }
+    /** Each matrix starts with fresh geometry, including when the active light channel changes. */
+    static void checkForgeMatrixReset() throws Exception {
+        BlockInfo reused = new BlockInfo(null);
+        Random random = new Random(3261L);
+        IBlockState[] geometry = {Blocks.AIR.getDefaultState(), Blocks.STONE.getDefaultState(),
+            Blocks.STAINED_GLASS.getDefaultState(), Blocks.WOODEN_SLAB.getStateFromMeta(0),
+            Blocks.WOODEN_SLAB.getStateFromMeta(8)};
+        for (int round = 0; round < 64; round++) {
+            Object view = fixture.invoke(null, EnumFacing.UP, 0);
+            BlockPos center = (BlockPos) field(view, "center");
+            Map<BlockPos, IBlockState> states = (Map<BlockPos, IBlockState>) field(view, "states");
+            Map<BlockPos, Integer> lights = (Map<BlockPos, Integer>) field(view, "lights");
+            for (int x = -1; x <= 1; x++)
+                for (int y = -1; y <= 1; y++)
+                    for (int z = -1; z <= 1; z++) {
+                        BlockPos pos = center.add(x, y, z);
+                        states.put(pos, geometry[random.nextInt(geometry.length)]);
+                        int sky = round % 3 == 0 ? 0 : random.nextInt(16);
+                        int block = round % 3 == 1 ? 0 : random.nextInt(16);
+                        lights.put(pos, sky << 20 | block << 4);
+                    }
+            BlockInfo fresh = new BlockInfo(null);
+            for (BlockInfo info : new BlockInfo[]{reused, fresh}) {
+                info.setWorld((IBlockAccess) view);
+                info.setBlockPos(center);
+                info.setState(states.get(center));
+                info.updateLightMatrix();
+            }
+            if (!Arrays.deepEquals(reused.getSkyLight(), fresh.getSkyLight())
+                || !Arrays.deepEquals(reused.getBlockLight(), fresh.getBlockLight())
+                || ((com.sumirelabs.pulsar.light.SmoothLightMatrix) reused)
+                    .pulsar$hiddenLightFaces() != ((com.sumirelabs.pulsar.light.SmoothLightMatrix) fresh)
+                        .pulsar$hiddenLightFaces())
+                throw new AssertionError("Stale Forge AO matrix in scene " + round);
+        }
+    }
     static int[] light(int renderer, Object w, EnumFacing face) throws Exception {
         return renderer == 0 ? vanilla(w, face) : renderer == 1 ? forge(w, face) : celeritas(w, face);
     }
@@ -123,6 +160,8 @@ public final class CornerLightProbe {
         fixture.setAccessible(true);
         render = test.getDeclaredMethod("render", view, EnumFacing.class);
         render.setAccessible(true);
+        if (!baseline)
+            checkForgeMatrixReset();
         for (int renderer = 0; renderer < 3; renderer++) {
             boolean cel = renderer == 2;
             if (cel && !Boolean.getBoolean("issue20.celeritas"))

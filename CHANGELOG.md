@@ -5,6 +5,13 @@ All notable changes to Pulsar are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Reduce terrain mesh rebuild cost in Forge's `VertexLighterSmoothAo` by reusing
+  sampled opacity and sharing corner occlusion checks between sky and block light.
+
 ## [0.7.5-beta]
 
 ### Added
@@ -791,7 +798,8 @@ No user-facing changes.
 
 First working build
 
-[0.7.5]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.4-beta...HEAD
+[Unreleased]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.5-beta...HEAD
+[0.7.5-beta]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.4-beta...0.7.5-beta
 [0.7.4-beta]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.3-beta...0.7.4-beta
 [0.7.3-beta]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.2...0.7.3-beta
 [0.7.2]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.1-beta...0.7.2
