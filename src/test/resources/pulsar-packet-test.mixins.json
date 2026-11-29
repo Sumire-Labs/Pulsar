@@ -3,6 +3,6 @@
   "minVersion": "0.8.7",
   "compatibilityLevel": "JAVA_25",
   "package": "com.sumirelabs.pulsar.mixin",
-  "mixins": ["MixinChunk", "MixinSPacketChunkData"],
+  "mixins": ["MixinChunk", "MixinSPacketChunkData", "MixinPlayerChunkMapEntry"],
   "injectors": {"defaultRequire": 1}
 }

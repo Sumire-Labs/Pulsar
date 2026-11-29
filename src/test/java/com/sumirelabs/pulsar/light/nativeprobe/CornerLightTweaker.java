@@ -89,6 +89,8 @@ public final class CornerLightTweaker implements ITweaker {
             boolean first = Boolean.getBoolean("issue24.spongeFirst");
             if (sponge && first)
                 Mixins.addConfiguration("pulsar-sponge-packet-test.mixins.json");
+            if (Boolean.getBoolean("pulsar.overwrittenChunkUpdate"))
+                Mixins.addConfiguration("pulsar-overwritten-chunk-update-test.mixins.json");
             Mixins.addConfiguration("pulsar-packet-test.mixins.json");
             if (sponge && !first)
                 Mixins.addConfiguration("pulsar-sponge-packet-test.mixins.json");

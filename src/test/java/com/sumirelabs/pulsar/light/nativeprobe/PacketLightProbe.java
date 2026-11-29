@@ -4,8 +4,12 @@
 
 package com.sumirelabs.pulsar.light.nativeprobe;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import com.sumirelabs.pulsar.Pulsar;
 import com.sumirelabs.pulsar.api.ExtendedWorld;
+import com.sumirelabs.pulsar.light.ChunkPacketCoordinates;
 import com.sumirelabs.pulsar.light.PulsarChunk;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
 import com.sumirelabs.pulsar.light.WorldLightManager;
@@ -15,7 +19,9 @@ import com.sumirelabs.pulsar.world.PulsarWorld;
 
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Bootstrap;
+import net.minecraft.network.Packet;
 import net.minecraft.network.play.server.SPacketChunkData;
+import net.minecraft.server.management.PlayerChunkMapEntry;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.*;
 import net.minecraft.world.chunk.Chunk;
@@ -24,6 +30,8 @@ import net.minecraft.world.storage.WorldInfo;
 import net.minecraftforge.fml.common.Loader;
 
 public final class PacketLightProbe {
+
+    private static final List<Boolean> FORWARDED_CHUNK_PACKETS = new ArrayList<>();
 
     private static final class ClientWorld extends WorldServer implements PulsarWorld, ExtendedWorld {
 
@@ -112,7 +120,46 @@ public final class PacketLightProbe {
         verifyDenseRemovalAcrossPacketBoundary(false);
         verifyDenseRemovalAcrossPacketBoundary(true);
         System.out.println("PACKET_SCALAR_SEAMS_PASS cases=2");
+        if (Boolean.getBoolean("pulsar.overwrittenChunkUpdate"))
+            verifyOverwrittenChunkUpdate();
         System.out.println("PACKET_LIGHT_PASS cases=" + cases + " sponge=" + Boolean.getBoolean("issue24.sponge"));
+    }
+
+    public static void recordForwardedPacket(Packet<?> packet) {
+        if (packet instanceof ChunkPacketCoordinates chunk)
+            FORWARDED_CHUNK_PACKETS.add(chunk.pulsar$fullChunk());
+    }
+
+    private static void verifyOverwrittenChunkUpdate() throws Exception {
+        ClientWorld world = world(false, ClientWorld.class);
+        var remote = World.class.getDeclaredField("isRemote");
+        remote.setAccessible(true);
+        remote.setBoolean(world, true);
+        world.manager = new WorldLightManager(world, false, true);
+        try {
+            Chunk chunk = new Chunk(world, 0, 0);
+            PlayerChunkMapEntry entry = allocate(PlayerChunkMapEntry.class);
+            setEntryField(entry, "chunk", chunk);
+            setEntryField(entry, "players", List.of());
+            setEntryField(entry, "changedSectionFilter", 0xffff);
+
+            entry.update();
+            if (!FORWARDED_CHUNK_PACKETS.equals(List.of(false, false)))
+                throw new AssertionError("An overwritten update sent " + FORWARDED_CHUNK_PACKETS);
+            FORWARDED_CHUNK_PACKETS.clear();
+            entry.sendPacket(new SPacketChunkData(chunk, 0xffff));
+            if (!FORWARDED_CHUNK_PACKETS.equals(List.of(true)))
+                throw new AssertionError("An ordinary full send was replaced: " + FORWARDED_CHUNK_PACKETS);
+            System.out.println("OVERWRITTEN_CHUNK_UPDATE_PASS");
+        } finally {
+            world.pulsar$shutdown();
+        }
+    }
+
+    private static void setEntryField(PlayerChunkMapEntry target, String name, Object value) throws Exception {
+        var field = PlayerChunkMapEntry.class.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(target, value);
     }
 
     private static void verifyDenseRemovalAcrossPacketBoundary(boolean keepLamp) throws Exception {
@@ -229,10 +276,7 @@ public final class PacketLightProbe {
     }
 
     private static <T extends World> T world(boolean sky, Class<T> type) throws Exception {
-        var unsafe = Class.forName("sun.misc.Unsafe");
-        var singleton = unsafe.getDeclaredField("theUnsafe");
-        singleton.setAccessible(true);
-        T world = type.cast(unsafe.getMethod("allocateInstance", Class.class).invoke(singleton.get(null), type));
+        T world = allocate(type);
         var provider = World.class.getDeclaredField("provider");
         provider.setAccessible(true);
         provider.set(world, new WorldProvider() {
@@ -250,6 +294,13 @@ public final class PacketLightProbe {
         info.set(world,
             new WorldInfo(new WorldSettings(1L, GameType.CREATIVE, false, false, WorldType.FLAT), "packet-probe"));
         return world;
+    }
+
+    private static <T> T allocate(Class<T> type) throws Exception {
+        var unsafe = Class.forName("sun.misc.Unsafe");
+        var singleton = unsafe.getDeclaredField("theUnsafe");
+        singleton.setAccessible(true);
+        return type.cast(unsafe.getMethod("allocateInstance", Class.class).invoke(singleton.get(null), type));
     }
 
 }

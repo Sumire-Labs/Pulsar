@@ -24,7 +24,8 @@ class PacketMixinCompatibilityTest {
     void packetsRetainLightAndSpongeSnapshotsInEitherMixinOrder() throws Exception {
         Path config = directory.resolve("packet-mixins.jar");
         try (var jar = new JarOutputStream(Files.newOutputStream(config))) {
-            for (String resource : List.of("pulsar-packet-test.mixins.json", "pulsar-sponge-packet-test.mixins.json")) {
+            for (String resource : List.of("pulsar-packet-test.mixins.json", "pulsar-sponge-packet-test.mixins.json",
+                "pulsar-overwritten-chunk-update-test.mixins.json")) {
                 try (var input = getClass().getResourceAsStream("/" + resource)) {
                     assertNotNull(input);
                     jar.putNextEntry(new JarEntry(resource));
@@ -33,12 +34,14 @@ class PacketMixinCompatibilityTest {
                 }
             }
         }
-        for (String mode : List.of("vanilla", "sponge-first", "sponge-last")) {
-            boolean sponge = !mode.equals("vanilla");
+        for (String mode : List.of("vanilla", "sponge-first", "sponge-last", "overwritten-update")) {
+            boolean sponge = mode.startsWith("sponge-");
+            boolean overwritten = mode.equals("overwritten-update");
             Path log = directory.resolve(mode + ".log");
             var command = List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Dfoundation.loadsall=true", "-Dissue24.packet=true", "-Dissue24.sponge=" + sponge,
                 "-Dissue24.spongeFirst=" + mode.equals("sponge-first"),
+                "-Dpulsar.overwrittenChunkUpdate=" + overwritten,
                 "-Djdk.net.unixdomain.tmpdir=" + directory.toAbsolutePath(), "-cp",
                 config + System.getProperty("path.separator") + System.getProperty("pulsar.test.classpath"),
                 "top.outlands.foundation.boot.Foundation", "--gameDir", directory.toString(),
@@ -54,6 +57,8 @@ class PacketMixinCompatibilityTest {
             assertEquals(0, child.exitValue(), mode + "\n" + output);
             assertTrue(output.contains("PACKET_LIGHT_PASS cases=12 sponge=" + sponge), output);
             assertTrue(output.contains("PACKET_SCALAR_SEAMS_PASS cases=2"), output);
+            if (overwritten)
+                assertTrue(output.contains("OVERWRITTEN_CHUNK_UPDATE_PASS"), output);
             assertFalse(output.contains("@Redirect conflict"), output);
             System.out.println(mode + ": PACKET_LIGHT_PASS cases=12");
         }

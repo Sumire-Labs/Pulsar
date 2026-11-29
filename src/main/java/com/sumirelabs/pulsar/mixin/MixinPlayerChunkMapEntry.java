@@ -8,18 +8,22 @@ import javax.annotation.Nullable;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
-import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.sumirelabs.pulsar.config.PulsarConfig;
+import com.sumirelabs.pulsar.light.ChunkPacketCoordinates;
 import com.sumirelabs.pulsar.light.PulsarChunk;
 import com.sumirelabs.pulsar.light.WorldLightManager;
 import com.sumirelabs.pulsar.world.PulsarWorld;
 
+import net.minecraft.network.Packet;
 import net.minecraft.server.management.PlayerChunkMapEntry;
 import net.minecraft.world.chunk.Chunk;
 
@@ -53,30 +57,42 @@ public abstract class MixinPlayerChunkMapEntry {
     @Shadow
     public abstract void sendPacket(net.minecraft.network.Packet<?> packet);
 
-    @Inject(method = "update", at = @At("HEAD"), cancellable = true)
-    private void pulsar$waitForSectionPacketLight(final CallbackInfo ci) {
-        if (this.chunk == null || this.changes < net.minecraftforge.common.ForgeModContainer.clumpingThreshold)
-            return;
-        final WorldLightManager manager = ((PulsarWorld) this.chunk.getWorld()).pulsar$getLightManager();
-        if (manager != null && !manager.canSendUpdatedChunkLight(this.chunk.x, this.chunk.z)) {
-            manager.deferChunkPacketUpdate(this.chunk);
-            ci.cancel(); // Keep changes and changedSectionFilter for the manager's retry.
+    @Unique private boolean pulsar$sendingChunkUpdate;
+
+    // Height mods can overwrite update(), so wrap the method instead of hooking a call inside its body.
+    @WrapMethod(method = "update")
+    private void pulsar$updateWithLight(final Operation<Void> original) {
+        if (this.chunk != null && this.changes >= net.minecraftforge.common.ForgeModContainer.clumpingThreshold) {
+            final WorldLightManager manager = ((PulsarWorld) this.chunk.getWorld()).pulsar$getLightManager();
+            if (manager != null && !manager.canSendUpdatedChunkLight(this.chunk.x, this.chunk.z)) {
+                manager.deferChunkPacketUpdate(this.chunk);
+                return; // Keep changes and changedSectionFilter for the manager's retry.
+            }
+        }
+        final boolean wasSendingUpdate = this.pulsar$sendingChunkUpdate;
+        this.pulsar$sendingChunkUpdate = true;
+        try {
+            original.call();
+        } finally {
+            this.pulsar$sendingChunkUpdate = wasSendingUpdate;
         }
     }
 
-    // Height extensions may replace the separate multi-block packet at the next send site.
-    @Redirect(method = "update", slice = @Slice(from = @At(value = "NEW", target = "net/minecraft/network/play/server/SPacketChunkData")), at = @At(value = "INVOKE", target = "Lnet/minecraft/server/management/PlayerChunkMapEntry;sendPacket(Lnet/minecraft/network/Packet;)V", ordinal = 0))
-    private void pulsar$preserveEntitiesOnSectionRefresh(final PlayerChunkMapEntry entry,
-        final net.minecraft.network.Packet<?> packet) {
-        if (packet instanceof net.minecraft.network.play.server.SPacketChunkData
-            && ((com.sumirelabs.pulsar.light.ChunkPacketCoordinates) packet).pulsar$fullChunk() && this.chunk != null) {
-            final WorldLightManager manager = ((PulsarWorld) this.chunk.getWorld()).pulsar$getLightManager();
-            if (manager != null) {
-                manager.sendChunkLightRefresh(entry, this.chunk, this.changedSectionFilter);
-                return;
-            }
+    @Inject(method = "sendPacket", at = @At("HEAD"), cancellable = true)
+    private void pulsar$preserveEntitiesOnSectionRefresh(final Packet<?> packet, final CallbackInfo ci) {
+        if (!this.pulsar$sendingChunkUpdate || this.chunk == null
+            || !(packet instanceof ChunkPacketCoordinates metadata) || !metadata.pulsar$fullChunk())
+            return;
+        final WorldLightManager manager = ((PulsarWorld) this.chunk.getWorld()).pulsar$getLightManager();
+        if (manager == null)
+            return;
+        this.pulsar$sendingChunkUpdate = false;
+        try {
+            manager.sendChunkLightRefresh((PlayerChunkMapEntry) (Object) this, this.chunk, this.changedSectionFilter);
+        } finally {
+            this.pulsar$sendingChunkUpdate = true;
         }
-        this.sendPacket(packet);
+        ci.cancel();
     }
 
     @Inject(method = "sendToPlayers", at = @At("HEAD"), cancellable = true, require = 0)
