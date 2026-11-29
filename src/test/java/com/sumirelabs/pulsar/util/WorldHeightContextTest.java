@@ -95,4 +95,17 @@ class WorldHeightContextTest {
         assertEquals(4, context.getSectionForStorageIndex(4));
     }
 
+    @Test
+    void standardCaveBiomesWorldUsesShiftedStorageAndTheFullPhysicalMask() {
+        final WorldHeightContext context = WorldHeightContext.withinStorageRange(0, 15, -4, 19);
+
+        assertEquals(0, context.getMinBlockY());
+        assertEquals(255, context.getMaxBlockY());
+        assertEquals(4, context.getStorageIndex(0));
+        assertEquals(19, context.getStorageIndex(15));
+        assertEquals(-1, context.getStorageIndex(-1));
+        assertEquals(Integer.MIN_VALUE, context.getSectionForStorageIndex(20));
+        assertEquals(0xFFFFFF, context.getFullChunkSectionMask());
+    }
+
 }

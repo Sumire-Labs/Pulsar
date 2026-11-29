@@ -36,6 +36,20 @@ class LightDataSerializerTest {
     }
 
     @Test
+    void shiftedStorageInvalidatesSavedLightEvenWhenBuildHeightIsUnchanged() {
+        var root = saved(false);
+        root.setInteger("minBlockY", 0);
+        root.setInteger("maxBlockY", 255);
+        var vanilla = com.sumirelabs.pulsar.util.WorldHeightContext.VANILLA;
+        var shifted = com.sumirelabs.pulsar.util.WorldHeightContext.withinStorageRange(0, 15, -4, 19);
+
+        assertFalse(LightDataSerializer.hasCompatibleHeight(root, shifted));
+        root.setInteger("zeroSectionStorageIndex", 4);
+        assertTrue(LightDataSerializer.hasCompatibleHeight(root, shifted));
+        assertFalse(LightDataSerializer.hasCompatibleHeight(root, vanilla));
+    }
+
+    @Test
     void switchingFromRgbMaxToScalarRequiresRelighting() {
         var root = saved(true);
         assertTrue(LightDataSerializer.hasCompatibleGameplayLight(root, true));

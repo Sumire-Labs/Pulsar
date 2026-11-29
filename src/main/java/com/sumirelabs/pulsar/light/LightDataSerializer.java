@@ -65,6 +65,7 @@ public final class LightDataSerializer {
     private static final String TAG_VERSION = "version";
     private static final String TAG_RGB_MAX = "rgbMaxGameplayLight";
     private static final String TAG_CRYSTAL_LIGHT = "thaumcraftCrystalLight";
+    private static final String TAG_ZERO_SECTION_STORAGE_INDEX = "zeroSectionStorageIndex";
     private static final String TAG_SECTIONS = "sections";
     private static final String TAG_Y = "y";
     private static final String TAG_BLOCK_STATE = "bs";
@@ -80,6 +81,10 @@ public final class LightDataSerializer {
     }
 
     static boolean hasCompatibleHeight(NBTTagCompound root, WorldHeightContext height) {
+        // Caches produced before CaveBiomes integration assumed that section zero was in slot zero.
+        if (root.getInteger(TAG_ZERO_SECTION_STORAGE_INDEX) != Math.max(0, height.getStorageIndex(0))) {
+            return false;
+        }
         if (!root.hasKey("minBlockY") && !root.hasKey("maxBlockY")) {
             // Older caches may contain only the first 16 sections of a taller world.
             return height.getMinBlockY() == 0 && height.getMaxBlockY() == 255;
@@ -185,6 +190,10 @@ public final class LightDataSerializer {
             root.setInteger(TAG_VERSION, LIGHT_VERSION);
             root.setInteger("minBlockY", heightContext.getMinBlockY());
             root.setInteger("maxBlockY", heightContext.getMaxBlockY());
+            final int zeroSectionStorageIndex = heightContext.getStorageIndex(0);
+            if (zeroSectionStorageIndex > 0) {
+                root.setInteger(TAG_ZERO_SECTION_STORAGE_INDEX, zeroSectionStorageIndex);
+            }
             root.setBoolean(TAG_RGB_MAX, com.sumirelabs.pulsar.rgb.RgbSettings.projectsGameplayLight());
             root.setInteger(TAG_CRYSTAL_LIGHT, ThaumcraftCrystalLighting.cacheProfile());
             root.setTag(TAG_SECTIONS, sections);

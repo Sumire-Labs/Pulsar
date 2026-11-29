@@ -31,6 +31,11 @@ public final class WorldHeightContext {
 
     private WorldHeightContext(final int minSection, final int maxSection,
         final int[] storageIndexBySection, final int maxBlockY) {
+        this(minSection, maxSection, storageIndexBySection, maxBlockY, 0);
+    }
+
+    private WorldHeightContext(final int minSection, final int maxSection,
+        final int[] storageIndexBySection, final int maxBlockY, final int storageSectionCount) {
         if (minSection > maxSection) {
             throw new IllegalArgumentException("Minimum section exceeds maximum section");
         }
@@ -52,7 +57,7 @@ public final class WorldHeightContext {
             }
             maximumStorageIndex = Math.max(maximumStorageIndex, storageIndex);
         }
-        this.sectionByStorageIndex = new int[maximumStorageIndex + 1];
+        this.sectionByStorageIndex = new int[Math.max(maximumStorageIndex + 1, storageSectionCount)];
         Arrays.fill(this.sectionByStorageIndex, Integer.MIN_VALUE);
 
         for (int logicalIndex = 0; logicalIndex < totalSections; ++logicalIndex) {
@@ -97,6 +102,23 @@ public final class WorldHeightContext {
     public static WorldHeightContext mapped(final int minSection, final int maxSection,
         final int[] storageIndexBySection) {
         return new WorldHeightContext(minSection, maxSection, storageIndexBySection, (maxSection << 4) | 15);
+    }
+
+    /** Ascending world sections within a shared physical storage range. */
+    public static WorldHeightContext withinStorageRange(final int minSection, final int maxSection,
+        final int storageMinSection, final int storageMaxSection) {
+        if (minSection > maxSection || minSection < storageMinSection || maxSection > storageMaxSection) {
+            throw new IllegalArgumentException("World section bounds exceed chunk storage");
+        }
+        if (minSection == 0 && maxSection == 15 && storageMinSection == 0 && storageMaxSection == 15) {
+            return VANILLA;
+        }
+        final int[] mapping = new int[maxSection - minSection + 1];
+        for (int i = 0; i < mapping.length; ++i) {
+            mapping[i] = minSection - storageMinSection + i;
+        }
+        return new WorldHeightContext(minSection, maxSection, mapping, (maxSection << 4) | 15,
+            storageMaxSection - storageMinSection + 1);
     }
 
     public int getMinSection() {
