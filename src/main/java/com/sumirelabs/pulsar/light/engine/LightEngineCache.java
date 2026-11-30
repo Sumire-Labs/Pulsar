@@ -43,6 +43,7 @@ abstract class LightEngineCache {
     protected final SWMRNibbleArray[] nibbleCache;
     protected final boolean[] notifyUpdateCache;
     protected final long[] notifyBoundsCache;
+    protected boolean comparePacketRenderLight;
     protected final Chunk[] chunkCache = new Chunk[5 * 5];
     protected final boolean[][] emptinessMapCache = new boolean[5 * 5][];
     protected final Object[] fluidCapCache = new Object[5 * 5];
@@ -302,12 +303,20 @@ abstract class LightEngineCache {
 
     private void publishVisibleNibble(final int index, final SWMRNibbleArray nibble,
         final boolean notify) {
+        final long renderBounds;
+        if (!this.isClientSide) {
+            renderBounds = -1L;
+        } else if (this.comparePacketRenderLight) {
+            renderBounds = nibble == null ? -1L : nibble.changedRenderBounds();
+        } else {
+            renderBounds = notify ? this.notifyBoundsCache[index] : -1L;
+        }
         if (nibble != null) {
             nibble.updateVisible();
         }
         this.onNibbleVisible(index, nibble);
-        if (notify && this.isClientSide) {
-            this.markRenderUpdate(index, this.notifyBoundsCache[index]);
+        if (renderBounds >= 0L) {
+            this.markRenderUpdate(index, renderBounds);
         }
     }
 
@@ -434,7 +443,7 @@ abstract class LightEngineCache {
         assert sectionIndex % 5 >= 1 && sectionIndex % 5 <= 3 && (sectionIndex / 5) % 5 >= 1
             && (sectionIndex / 5) % 5 <= 3
             : "Light write escaped the task's 3x3 write region";
-        if (!this.isClientSide) {
+        if (!this.isClientSide || this.comparePacketRenderLight) {
             return;
         }
         final long point = RenderBounds.pack(localX, localY, localZ, localX, localY, localZ);

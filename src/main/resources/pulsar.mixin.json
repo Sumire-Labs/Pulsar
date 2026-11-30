@@ -41,6 +41,7 @@
   ],
   "server": [],
   "client": [
+    "MixinClientChunkPacketRendering",
     "MixinDynamicEntityLight",
     "MixinDynamicHandLight",
     "MixinDynamicLightmapCoordinates",

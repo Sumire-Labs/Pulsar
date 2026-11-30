@@ -308,18 +308,21 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
             if (Arrays.equals(previous[i], current))
                 continue;
             final int y = ((height.getMinLightSection() + i) << 4) << 8;
-            for (int cell = 0; cell < 4096; ++cell) {
-                int x = cell & 15, z = (cell >> 4) & 15, localY = cell >> 8;
-                if (x != 0 && x != 15 && z != 0 && z != 15 && localY != 0 && localY != 15)
-                    continue;
-                int shift = (cell & 1) << 2;
-                int oldLevel = previous[i] == null ? 0 : (previous[i][cell >> 1] >>> shift) & 15;
-                int newLevel = current == null ? 0 : (current[cell >> 1] >>> shift) & 15;
-                if (oldLevel == newLevel)
-                    continue;
-                if (changes == null)
-                    changes = new Int2IntOpenHashMap();
-                changes.put(y | cell, oldLevel << 4 | newLevel);
+            final byte[] before = previous[i];
+            for (int row = 0; row < 256; ++row) {
+                final int z = row & 15, localY = row >> 4;
+                final int stride = z == 0 || z == 15 || localY == 0 || localY == 15 ? 1 : 15;
+                final int start = row << 4;
+                for (int cell = start; cell <= start + 15; cell += stride) {
+                    int shift = (cell & 1) << 2;
+                    int oldLevel = before == null ? 0 : (before[cell >> 1] >>> shift) & 15;
+                    int newLevel = current == null ? 0 : (current[cell >> 1] >>> shift) & 15;
+                    if (oldLevel == newLevel)
+                        continue;
+                    if (changes == null)
+                        changes = new Int2IntOpenHashMap();
+                    changes.put(y | cell, oldLevel << 4 | newLevel);
+                }
             }
         }
         return changes;

@@ -331,6 +331,35 @@ public final class SWMRNibbleArray {
         return this.stateUpdating != this.stateVisible || this.updatingDirty;
     }
 
+    /** Bounds of the values that will change on publication, or -1 for identical light. */
+    public long changedRenderBounds() {
+        final byte[] before = this.storageVisible;
+        final byte[] after = this.storageUpdating;
+        if (Arrays.equals(before, after))
+            return -1L;
+
+        int minX = 15, minY = 15, minZ = 15;
+        int maxX = -1, maxY = -1, maxZ = -1;
+        for (int offset = 0; offset < ARRAY_SIZE; offset += Long.BYTES) {
+            final long oldRow = before == null ? 0L : (long) WORDS.get(before, offset);
+            final long newRow = after == null ? 0L : (long) WORDS.get(after, offset);
+            long different = oldRow ^ newRow;
+            if (different == 0L)
+                continue;
+            if (ByteOrder.nativeOrder() == ByteOrder.BIG_ENDIAN)
+                different = Long.reverseBytes(different);
+            final int y = offset >> 7;
+            final int z = (offset >> 3) & 15;
+            minX = Math.min(minX, Long.numberOfTrailingZeros(different) >> 2);
+            maxX = Math.max(maxX, 15 - (Long.numberOfLeadingZeros(different) >> 2));
+            minY = Math.min(minY, y);
+            maxY = Math.max(maxY, y);
+            minZ = Math.min(minZ, z);
+            maxZ = Math.max(maxZ, z);
+        }
+        return maxX < 0 ? -1L : RenderBounds.pack(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
     public boolean isNullNibbleUpdating() {
         return this.stateUpdating == INIT_STATE_NULL;
     }
@@ -369,6 +398,11 @@ public final class SWMRNibbleArray {
 
     public boolean isZeroUpdating() {
         return this.zeroFlag;
+    }
+
+    public boolean hasUpdatingLight() {
+        return this.storageUpdating != null && !this.zeroFlag
+            && (this.fullFlag || !isAllZero(this.storageUpdating));
     }
 
     public boolean isFullVisible() {

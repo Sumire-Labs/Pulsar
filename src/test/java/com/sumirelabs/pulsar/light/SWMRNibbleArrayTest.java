@@ -17,6 +17,29 @@ import static org.junit.jupiter.api.Assertions.*;
 class SWMRNibbleArrayTest {
 
     @Test
+    void renderBoundsIgnoreLightRestoredBeforePublication() {
+        var nibble = new SWMRNibbleArray();
+        nibble.set(1, 0, 0, 9);
+        nibble.set(14, 15, 15, 3);
+        nibble.updateVisible();
+
+        nibble.set(1, 0, 0, 0);
+        nibble.set(1, 0, 0, 9);
+        nibble.set(14, 15, 15, 0);
+        nibble.set(3, 6, 12, 1);
+        assertEquals(RenderBounds.pack(3, 6, 12, 14, 15, 15), nibble.changedRenderBounds());
+        nibble.updateVisible();
+        assertEquals(-1L, nibble.changedRenderBounds());
+
+        nibble.setZero();
+        assertEquals(RenderBounds.pack(1, 0, 0, 3, 6, 12), nibble.changedRenderBounds());
+        nibble.updateVisible();
+        nibble.set(15, 15, 15, 1);
+        nibble.set(15, 15, 15, 0);
+        assertEquals(-1L, nibble.changedRenderBounds());
+    }
+
+    @Test
     void saveDistinguishesDarkFromNonzeroLightAtEveryByteOffset() {
         byte[] plane = new byte[SWMRNibbleArray.ARRAY_SIZE];
         SWMRNibbleArray visible = new SWMRNibbleArray(plane, SWMRNibbleArray.INIT_STATE_INIT);

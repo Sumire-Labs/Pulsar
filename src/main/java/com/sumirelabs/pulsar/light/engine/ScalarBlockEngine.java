@@ -4,6 +4,8 @@
 
 package com.sumirelabs.pulsar.light.engine;
 
+import java.util.Arrays;
+
 import com.sumirelabs.pulsar.compat.FluidLightBridge;
 import com.sumirelabs.pulsar.light.ContextualLightPalette;
 import com.sumirelabs.pulsar.light.PulsarChunk;
@@ -34,8 +36,13 @@ import it.unimi.dsi.fastutil.ints.IntSet;
 @SuppressWarnings("deprecation")
 public class ScalarBlockEngine extends PulsarEngine {
 
+    private static final int PACKET_SECTION_HAS_LIGHT = 1 << 6;
+    private static final byte[] SECTION_BOUNDARY_DIRECTIONS = sectionBoundaryDirections();
+    private final int[] packetClearMasks;
+
     public ScalarBlockEngine(final World world, final WorldHeightContext heightContext) {
         super(false, world, heightContext);
+        this.packetClearMasks = world.isRemote ? new int[heightContext.getTotalSections()] : null;
     }
 
     @Override
@@ -196,33 +203,114 @@ public class ScalarBlockEngine extends PulsarEngine {
     }
 
     /** Carry block-light changes across faces whose old levels were overwritten by a section packet. */
-    public final void reconcilePacketBlockLight(final Chunk chunk,
+    public final void reconcilePacketBlockLight(final Chunk chunk, final Boolean[] emptySections,
         final Int2IntOpenHashMap changes) {
+        final boolean topologyChanged = this.packetChangesTopology(chunk, emptySections);
+        // A decrease can immediately restore the same values. Compute the render
+        // range from the dirty nibbles at publication instead of tracking each write.
+        this.comparePacketRenderLight = this.isClientSide;
         try {
-            this.setupCaches((chunk.x << 4) + 7, 128, (chunk.z << 4) + 7, true, false);
+            // The two-chunk metadata halo is needed only to initialize topology.
+            this.setupCaches((chunk.x << 4) + 7, 128, (chunk.z << 4) + 7, true, topologyChanged);
             if (this.getChunkInCache(chunk.x, chunk.z) != chunk)
                 return;
-            for (var entry : changes.int2IntEntrySet()) {
+            if (topologyChanged) {
+                this.initializeLoadedSections(chunk, emptySections);
+            }
+            final boolean darknessOnly = this.packetClearMasks != null
+                && packetClearsOnly(changes);
+            if (darknessOnly) {
+                Arrays.fill(this.packetClearMasks, -1);
+            }
+            final var entries = changes.int2IntEntrySet().fastIterator();
+            while (entries.hasNext()) {
+                final var entry = entries.next();
                 int pos = entry.getIntKey(), levels = entry.getIntValue();
                 int x = (chunk.x << 4) | (pos & 15), y = pos >> 8, z = (chunk.z << 4) | ((pos >> 4) & 15);
                 int oldLevel = levels >> 4, newLevel = levels & 15;
-                long encoded = encodeCoords(x, z, y, this.coordinateOffset)
-                    | ((long) ALL_DIRECTIONS_BITSET << DIRECTION_SHIFT);
+                long encoded = encodeCoords(x, z, y, this.coordinateOffset);
                 if (oldLevel > newLevel) {
-                    this.setLightLevel(x, y, z, newLevel);
-                    this.appendToDecreaseQueue(encoded | this.encodeQueueLevel(oldLevel));
+                    int directions = ALL_DIRECTIONS_BITSET;
+                    if (darknessOnly) {
+                        final int sectionMask = this.packetClearMask(chunk.x, y >> 4, chunk.z);
+                        final int exits = SECTION_BOUNDARY_DIRECTIONS[pos & 4095];
+                        directions = sectionMask & exits;
+                        if ((sectionMask & PACKET_SECTION_HAS_LIGHT) != 0) {
+                            this.setLightLevel(x, y, z, 0);
+                            directions |= ALL_DIRECTIONS_BITSET & ~exits;
+                        }
+                    } else {
+                        this.setLightLevel(x, y, z, newLevel);
+                    }
+                    if (directions != 0) {
+                        this.appendToDecreaseQueue(encoded | ((long) directions << DIRECTION_SHIFT)
+                            | this.encodeQueueLevel(oldLevel));
+                    }
                 }
                 if (newLevel > 0) {
                     IBlockState state = this.getBlockState(x, y, z);
-                    this.appendToIncreaseQueue(encoded | this.encodeQueueLevel(newLevel)
+                    this.appendToIncreaseQueue(encoded | ((long) ALL_DIRECTIONS_BITSET << DIRECTION_SHIFT)
+                        | this.encodeQueueLevel(newLevel)
                         | sidedFlag(this.lightInfoAt(state, x, y, z)) | FLAG_WRITE_LEVEL);
                 }
             }
             this.performLightDecrease();
             this.updateVisible();
         } finally {
+            this.comparePacketRenderLight = false;
             this.destroyCaches();
         }
+    }
+
+    private static boolean packetClearsOnly(final Int2IntOpenHashMap changes) {
+        final IntIterator levels = changes.values().iterator();
+        while (levels.hasNext()) {
+            if ((levels.nextInt() & 15) != 0)
+                return false;
+        }
+        return true;
+    }
+
+    /** A decrease cannot enter an already dark section before the increase pass. */
+    private int packetClearMask(final int chunkX, final int sectionY, final int chunkZ) {
+        final int slot = this.heightContext.getSectionIndex(sectionY);
+        int mask = this.packetClearMasks[slot];
+        if (mask != -1)
+            return mask;
+        final int center = chunkX + 5 * chunkZ + 25 * sectionY + this.chunkSectionIndexOffset;
+        final SWMRNibbleArray source = this.nibbleCache[center];
+        mask = source != null && source.hasUpdatingLight() ? PACKET_SECTION_HAS_LIGHT : 0;
+        for (final AxisDirection direction : AXIS_DIRECTIONS) {
+            final SWMRNibbleArray neighbour = this.nibbleCache[center + direction.x + 5 * direction.z
+                + 25 * direction.y];
+            if (neighbour != null && neighbour.hasUpdatingLight())
+                mask |= 1 << direction.ordinal();
+        }
+        this.packetClearMasks[slot] = mask;
+        return mask;
+    }
+
+    private static byte[] sectionBoundaryDirections() {
+        final byte[] directions = new byte[4096];
+        for (int cell = 0; cell < directions.length; ++cell) {
+            final int x = cell & 15, y = cell >> 8, z = (cell >> 4) & 15;
+            for (final AxisDirection direction : AXIS_DIRECTIONS) {
+                if (((x + direction.x) | (y + direction.y) | (z + direction.z)) >>> 4 != 0)
+                    directions[cell] |= (byte) (1 << direction.ordinal());
+            }
+        }
+        return directions;
+    }
+
+    private boolean packetChangesTopology(final Chunk chunk, final Boolean[] emptySections) {
+        final boolean[] known = this.getEmptinessMap(chunk);
+        if (known == null)
+            return true;
+        for (int index = 0; index < emptySections.length; ++index) {
+            if (emptySections[index] != null && emptySections[index] != known[index])
+                return true;
+        }
+        return false;
     }
 
     @Override
@@ -295,6 +383,7 @@ public class ScalarBlockEngine extends PulsarEngine {
 
     @Override
     protected void performLightIncrease() {
+        final boolean trackRenderPositions = !this.comparePacketRenderLight;
         long[] queue = this.increaseQueue;
         int queueReadIndex = 0;
         int queueLength = this.increaseQueueInitialLength;
@@ -363,7 +452,9 @@ public class ScalarBlockEngine extends PulsarEngine {
                 if (air) {
                     final int targetLevel = propagatedLevel - 1;
                     destinationNibble.set(localIndex, targetLevel);
-                    this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
+                    if (trackRenderPositions) {
+                        this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
+                    }
 
                     if (targetLevel > 1) {
                         if (queueLength >= queue.length) {
@@ -393,7 +484,9 @@ public class ScalarBlockEngine extends PulsarEngine {
                 // proved this is a real change, so setLightLevel's no-op check
                 // and index recompute would be pure overhead here.
                 destinationNibble.set(localIndex, targetLevel);
-                this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
+                if (trackRenderPositions) {
+                    this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
+                }
 
                 if (targetLevel > 1) {
                     if (queueLength >= queue.length) {
@@ -415,6 +508,7 @@ public class ScalarBlockEngine extends PulsarEngine {
 
     @Override
     protected void performLightDecrease() {
+        final boolean trackRenderPositions = !this.comparePacketRenderLight;
         long[] queue = this.decreaseQueue;
         long[] increaseQueue = this.increaseQueue;
         int queueReadIndex = 0;
@@ -486,7 +580,9 @@ public class ScalarBlockEngine extends PulsarEngine {
                 if (air) {
                     final int targetLevel = propagatedLevel - 1;
                     destinationNibble.set(localIndex, 0);
-                    this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
+                    if (trackRenderPositions) {
+                        this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
+                    }
 
                     if (targetLevel > 0) {
                         if (queueLength >= queue.length) {
@@ -526,7 +622,9 @@ public class ScalarBlockEngine extends PulsarEngine {
 
                 // currentLevel != 0 was checked above — direct write, no no-op guard needed.
                 destinationNibble.set(localIndex, 0);
-                this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
+                if (trackRenderPositions) {
+                    this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
+                }
 
                 final int emission = LightInfo.emission(info);
                 if (emission > 0) {
@@ -538,7 +636,9 @@ public class ScalarBlockEngine extends PulsarEngine {
                         increaseQueue = this.resizeIncreaseQueue();
                     }
                     destinationNibble.set(localIndex, emission);
-                    this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
+                    if (trackRenderPositions) {
+                        this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
+                    }
                     increaseQueue[increaseQueueLength++] = encodeCoords(offX, offZ, offY, encodeOffset)
                         | this.encodeQueueLevel(emission)
                         | (((long) ALL_DIRECTIONS_BITSET) << DIRECTION_SHIFT)

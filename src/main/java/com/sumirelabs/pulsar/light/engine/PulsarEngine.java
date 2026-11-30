@@ -463,13 +463,17 @@ public abstract class PulsarEngine extends LightEngineCache {
             if (center != chunk) {
                 return;
             }
-            final boolean[] ret = this.handleEmptySectionChanges(center, emptySections, false);
-            if (ret != null) {
-                this.setEmptinessMap(center, ret);
-            }
+            this.initializeLoadedSections(center, emptySections);
             this.updateVisible();
         } finally {
             this.destroyCaches();
+        }
+    }
+
+    protected final void initializeLoadedSections(final Chunk chunk, final Boolean[] emptySections) {
+        final boolean[] initialized = this.handleEmptySectionChanges(chunk, emptySections, false);
+        if (initialized != null) {
+            this.setEmptinessMap(chunk, initialized);
         }
     }
 

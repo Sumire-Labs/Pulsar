@@ -771,13 +771,14 @@ public final class WorldLightManager {
         boolean edgeOverflowed = false;
         try {
             if (task.loadInitChunk != null && task.initialLightChunk == null) {
-                // Persisted-light chunk: nibble/emptiness-map init only, no BFS.
-                blockEngine.loadInChunk(task.loadInitChunk, task.loadInitEmptySections);
-                valueOverflowed |= blockEngine.wasQueueOverflowed();
                 if (task.packetBlockLight != null && blockEngine instanceof ScalarBlockEngine scalar) {
-                    scalar.reconcilePacketBlockLight(task.loadInitChunk, task.packetBlockLight);
-                    valueOverflowed |= scalar.wasQueueOverflowed();
+                    scalar.reconcilePacketBlockLight(task.loadInitChunk, task.loadInitEmptySections,
+                        task.packetBlockLight);
+                } else {
+                    // Persisted-light chunk: nibble/emptiness-map init only, no BFS.
+                    blockEngine.loadInChunk(task.loadInitChunk, task.loadInitEmptySections);
                 }
+                valueOverflowed |= blockEngine.wasQueueOverflowed();
             }
 
             if (task.initialLightChunk != null) {
