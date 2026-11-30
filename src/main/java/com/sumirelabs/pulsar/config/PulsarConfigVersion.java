@@ -38,10 +38,13 @@ public final class PulsarConfigVersion {
                 org.apache.logging.log4j.LogManager.getLogger("Pulsar Config").warn(
                     "Malformed Pulsar config {}; regenerating with current defaults", file);
             }
-            if (matches(config, expectedVersion))
+            final boolean currentVersion = matches(config, expectedVersion);
+            final boolean migratedDynamicLights = migrateDynamicLights(config);
+            if (currentVersion && !migratedDynamicLights)
                 return false;
-            config.getCategory(Configuration.CATEGORY_GENERAL).put("configVersion",
-                new Property("configVersion", Integer.toString(expectedVersion), Property.Type.INTEGER));
+            if (!currentVersion)
+                config.getCategory(Configuration.CATEGORY_GENERAL).put("configVersion",
+                    new Property("configVersion", Integer.toString(expectedVersion), Property.Type.INTEGER));
             config.save();
             if (!matches(new Configuration(staged.toFile()), expectedVersion))
                 throw new IOException("Cannot write Pulsar config version: " + file);
@@ -52,6 +55,23 @@ public final class PulsarConfigVersion {
         } finally {
             Files.deleteIfExists(staged);
         }
+    }
+
+    private static boolean migrateDynamicLights(final Configuration config) {
+        final String key = Configuration.CATEGORY_GENERAL + ".dynamiclights";
+        if (!config.hasKey(key, "mode") || config.hasKey(key, "enabled"))
+            return false;
+        final var category = config.getCategory(key);
+        final Property mode = category.get("mode");
+        if (mode.isList() || mode.getType() != Property.Type.STRING)
+            return false;
+        final boolean off = "OFF".equals(mode.getString());
+        if (!off && !"GAMEPLAY".equals(mode.getString()) && !"VISUAL".equals(mode.getString()))
+            return false;
+        category.put("enabled", new Property("enabled", Boolean.toString(!off), Property.Type.BOOLEAN));
+        if (off)
+            mode.set("GAMEPLAY");
+        return true;
     }
 
     private static boolean matches(Configuration config, int expectedVersion) {

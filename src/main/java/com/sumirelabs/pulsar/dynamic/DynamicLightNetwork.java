@@ -169,7 +169,7 @@ public final class DynamicLightNetwork {
             }
             it.remove();
             player.connection.disconnect(new net.minecraft.util.text.TextComponentString(
-                "This server requires a Pulsar client supporting dynamic lights. Server dynamicLights.mode can be set to OFF for older clients."));
+                "This server requires a Pulsar client supporting dynamic lights. Set dynamicLights.enabled to false on the server to allow older clients."));
         }
     }
 

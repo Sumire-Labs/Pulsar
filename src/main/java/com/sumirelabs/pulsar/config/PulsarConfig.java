@@ -32,6 +32,9 @@ public class PulsarConfig {
     public static DynamicLights dynamicLights = new DynamicLights();
     public static class DynamicLights {
 
+        @Config.Comment("Enable experimental dynamic lighting. Disabled by default. Restart to apply.")
+        @Config.RequiresMcRestart public boolean enabled = false;
+
         @Config.Comment("Minimum ticks between movement updates. One tick is 50 ms at 20 TPS. Higher values reduce terrain rebuilds.")
         @Config.RangeInt(min = 1, max = 40) public int updateIntervalTicks = 2;
         @Config.Comment("Allow players to emit held and burning dynamic light.") public boolean playerLightSources = true;
@@ -44,11 +47,11 @@ public class PulsarConfig {
         @Config.Comment("Ticks between light flashes while a creeper is swelling. Zero disables this source.")
         @Config.RangeInt(min = 0, max = 200) public int creeperFlashIntervalTicks = 0;
 
-        @Config.Comment({"Experimental dynamic lighting. The default mode is GAMEPLAY.",
+        @Config.Comment({"Mode used when dynamic lighting is enabled. The default is GAMEPLAY.",
             "Server-authoritative held and dropped block light sources and lava buckets.",
             "Burning mobs and players also emit light using the fire source palette.",
             "Open-air dynamic light has a round 7.75-block falloff; obstacles and colored filters still absorb light.",
-            "OFF disables dynamic lights. VISUAL changes rendering only.",
+            "VISUAL changes rendering only. OFF is a legacy way to disable dynamic lighting.",
             "GAMEPLAY also changes server light queries (for example mob spawning).",
             "Enabled modes require compatible Pulsar clients. No dynamic light is saved in chunks.",
             "Disable other dynamic-light mods to avoid duplicate lighting. Restart to apply."})

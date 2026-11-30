@@ -15,9 +15,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.sumirelabs.pulsar.core.RgbMixinSelection;
+import com.sumirelabs.pulsar.dynamic.DynamicLights;
 
 import net.minecraftforge.common.config.Configuration;
 import net.minecraftforge.fml.relauncher.FMLInjectionData;
@@ -50,6 +52,31 @@ class PulsarConfigVersionTest {
         final Path file = directory.resolve("pulsar.cfg");
         assertFalse(PulsarConfigVersion.prepare(file.toFile(), 3));
         assertFalse(Files.exists(file));
+        var settings = new PulsarConfig.DynamicLights();
+        assertFalse(settings.enabled);
+        assertEquals(DynamicLights.Mode.GAMEPLAY, settings.mode);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"OFF, false, GAMEPLAY", "VISUAL, true, VISUAL", "GAMEPLAY, true, GAMEPLAY"})
+    void legacyDynamicLightsKeepTheirEffectiveMode(String legacyMode, boolean enabled, String mode) throws Exception {
+        final Path file = directory.resolve("pulsar.cfg");
+        Files.writeString(file, "general {\n I:configVersion=3\n dynamiclights {\n S:mode=" + legacyMode + "\n }\n}\n");
+        assertTrue(PulsarConfigVersion.prepare(file.toFile(), 3));
+        final var settings = new Configuration(file.toFile()).getCategory("general.dynamiclights");
+        assertEquals(enabled, settings.get("enabled").getBoolean());
+        assertEquals(mode, settings.get("mode").getString());
+        assertFalse(PulsarConfigVersion.prepare(file.toFile(), 3));
+    }
+
+    @Test
+    void migrationKeepsAnExplicitDynamicLightsToggle() throws Exception {
+        final Path file = directory.resolve("pulsar.cfg");
+        Files.writeString(file,
+            "general {\n I:configVersion=3\n dynamiclights {\n B:enabled=false\n S:mode=VISUAL\n }\n}\n");
+        final byte[] original = Files.readAllBytes(file);
+        assertFalse(PulsarConfigVersion.prepare(file.toFile(), 3));
+        assertArrayEquals(original, Files.readAllBytes(file));
     }
 
     @ParameterizedTest

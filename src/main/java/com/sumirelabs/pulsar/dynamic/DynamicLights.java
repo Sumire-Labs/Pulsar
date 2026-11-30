@@ -54,7 +54,8 @@ public final class DynamicLights {
     }
     private DynamicLights() {}
     public static void initialize() {
-        mode = PulsarConfig.enabled ? PulsarConfig.dynamicLights.mode : Mode.OFF;
+        var settings = PulsarConfig.dynamicLights;
+        mode = PulsarConfig.enabled && settings.enabled ? settings.mode : Mode.OFF;
         DynamicLightNetwork.initialize();
         MinecraftForge.EVENT_BUS.register(new DynamicLights());
     }
