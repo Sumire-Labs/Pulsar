@@ -22,6 +22,9 @@ final class ChunkLightCompletion {
     final InitialLightCompletionState state;
     final SettableFuture<Void> future;
     final Chunk chunk;
+    // Only accessed under the coordinator lock. A replacement full pass reads the current blocks.
+    ChunkTasks deferredSkyChanges;
+    ChunkTasks deferredBlockChanges;
     volatile boolean published;
 
     ChunkLightCompletion(final long generation, final int requiredLanes, final Chunk chunk,

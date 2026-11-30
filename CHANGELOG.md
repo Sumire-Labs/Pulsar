@@ -13,6 +13,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sampled opacity and sharing corner occlusion checks between sky and block light.
 - Skip dynamic light lookups during rendering until the world receives its first
   dynamic light source, reducing terrain rebuild cost when Dynamic Lights are off.
+- Spread initial gameplay-light synchronization for SCALAR clients on RGB_MAX
+  servers across ticks using the same budget as RGB clients.
+
+### Fixed
+
+- Preserve sky and block light in empty sections when gameplay queries combine
+  the two light levels and when the server sends a chunk to a client.
+- Send lit chunks at the edge of a player's view and refresh affected sections
+  when a neighbouring chunk later changes their light.
+- Preserve light updates from block edits made during initial lighting, and
+  filter the current tick's mob spawn candidates for pending lighting.
+- Respect the open and closed faces of blocks implementing `FaceLightOcclusion`
+  in SCALAR and RGB. Existing chunks rebuild older cached lighting when loaded.
+- Include empty columns when computing a chunk's minimum height.
 
 ## [0.7.5-beta]
 

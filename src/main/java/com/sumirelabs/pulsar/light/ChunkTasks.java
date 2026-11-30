@@ -33,7 +33,6 @@ public final class ChunkTasks {
      * Non-null if this chunk needs initial lighting.
      */
     public Chunk initialLightChunk;
-    public Boolean[] initialLightEmptySections;
     /**
      * Full-relight generation coordinated by {@link WorldLightManager}.
      * Zero means this batch did not originate from a coordinated full relight.
@@ -59,11 +58,30 @@ public final class ChunkTasks {
     public int relightAttempts;
     boolean maintenanceIndexed;
     Throwable failure;
+    // An ordinary batch may run after this lane's edge, while its partner still owns the generation.
+    ChunkLightCompletion editDuringPublication;
 
     public ChunkTasks(final long chunkCoordinate) {
         this.chunkCoordinate = chunkCoordinate;
         this.onComplete = SettableFuture.create();
         this.enqueueTimeNs = LightStats.enabled ? System.nanoTime() : 0L;
+    }
+
+    /** Combine older, already claimed edits with this batch. The last section transition wins. */
+    void prependChanges(final ChunkTasks older) {
+        if (older.changedPositions != null) {
+            if (this.changedPositions != null)
+                older.changedPositions.addAll(this.changedPositions);
+            this.changedPositions = older.changedPositions;
+        }
+        if (older.changedSectionSet != null) {
+            if (this.changedSectionSet != null) {
+                for (int i = 0; i < this.changedSectionSet.length; ++i)
+                    if (this.changedSectionSet[i] != null)
+                        older.changedSectionSet[i] = this.changedSectionSet[i];
+            }
+            this.changedSectionSet = older.changedSectionSet;
+        }
     }
 
 }

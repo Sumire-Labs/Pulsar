@@ -26,15 +26,13 @@ import net.minecraft.world.World;
  *   bits  4..7  : emission (getLightValue() &amp; 0xF, as the engines always did)
  *   bit   8     : REGISTRY — block is in FaceOcclusion's sided-transparency set
  *   bit   9     : DYNAMIC — block implements {@link FaceLightOcclusion}
- *   bit  10     : SIDED — REGISTRY &amp;&amp; opacity &gt; 1 (the state-level gate the
- *                 calculate paths used)
+ *   bit  10     : SIDED — explicit directional API or automatic faces with opacity &gt; 1
  *   bit  11     : CONTEXT_OPACITY — the block overrides Forge's
  *                 world/position-aware opacity method
  *   bit  12     : CONTEXT_EMISSION — the block overrides Forge's
  *                 world/position-aware emission method
- *   bits 16..21 : face-solid bits by AxisDirection ordinal (only meaningful
- *                 when REGISTRY; all-solid for DYNAMIC, matching the null-table
- *                 fallback of FaceOcclusion.isFaceSolid)
+ *   bits 16..21 : fully closed outgoing faces by AxisDirection ordinal
+ *   bits 22..23 : directional top/bottom faces which attenuate direct sky
  *   bit  30     : COMPUTED — sentinel so 0 means "not yet computed"
  * </pre>
  *
@@ -57,6 +55,8 @@ public final class LightInfo {
     public static final int CONTEXT_MASK = CONTEXT_OPACITY | CONTEXT_EMISSION;
     public static final int FACE_SHIFT = 16;
     public static final int FACE_MASK = 0x3F;
+    private static final int SKY_TOP_ATTENUATES = 1 << 22;
+    private static final int SKY_BOTTOM_ATTENUATES = 1 << 23;
     public static final int COMPUTED = 1 << 30;
     private static final int LIGHT_CHANGE_MASK = OPACITY_MASK | (OPACITY_MASK << EMISSION_SHIFT)
         | REGISTRY | DYNAMIC | SIDED | CONTEXT_MASK | (FACE_MASK << FACE_SHIFT);
@@ -100,29 +100,30 @@ public final class LightInfo {
         final int emission = state.getLightValue() & 0xF;
         int info = COMPUTED | contextFlags(block) | opacity | (emission << EMISSION_SHIFT);
 
-        final boolean dynamic = block instanceof FaceLightOcclusion;
-        if (dynamic) {
-            info |= DYNAMIC;
+        if (block instanceof FaceLightOcclusion directional) {
+            info |= DYNAMIC | REGISTRY | SIDED;
+            for (final PulsarEngine.AxisDirection direction : PulsarEngine.AXIS_DIRECTIONS) {
+                final int face = direction.ordinal();
+                final int loss = FaceOcclusion.directionalOpacity(directional, state, face);
+                if (loss >= 15)
+                    info |= 1 << (FACE_SHIFT + face);
+                if (loss > 0 && direction == PulsarEngine.AxisDirection.POSITIVE_Y)
+                    info |= SKY_TOP_ATTENUATES;
+                if (loss > 0 && direction == PulsarEngine.AxisDirection.NEGATIVE_Y)
+                    info |= SKY_BOTTOM_ATTENUATES;
+            }
+            return info;
         }
-        if (FaceOcclusion.hasSidedTransparency(block)
-            && (dynamic || FaceOcclusion.usesAutomaticFaces(state))) {
+        if (FaceOcclusion.hasSidedTransparency(block) && FaceOcclusion.usesAutomaticFaces(state)) {
             info |= REGISTRY;
             if (opacity > 1) {
                 info |= SIDED;
             }
-            int faceBits;
-            if (dynamic) {
-                // FaceOcclusion.isFaceSolid has no table for interface blocks
-                // and reports every face solid; preserve that behaviour.
-                faceBits = FACE_MASK;
-            } else {
-                final int meta = block.getMetaFromState(state);
-                faceBits = 0;
-                for (int dir = 0; dir < 6; ++dir) {
-                    if (FaceOcclusion.isFaceSolid(block, meta, dir)) {
-                        faceBits |= 1 << dir;
-                    }
-                }
+            final int meta = block.getMetaFromState(state);
+            int faceBits = 0;
+            for (int dir = 0; dir < 6; ++dir) {
+                if (FaceOcclusion.isFaceSolid(block, meta, dir))
+                    faceBits |= 1 << dir;
             }
             info |= faceBits << FACE_SHIFT;
         }
@@ -203,7 +204,7 @@ public final class LightInfo {
     private static int withLightValues(final int info, final int opacity, final int emission) {
         int resolved = info & ~(OPACITY_MASK | (OPACITY_MASK << EMISSION_SHIFT) | SIDED);
         resolved |= clampLight(opacity) | (clampLight(emission) << EMISSION_SHIFT);
-        if ((resolved & REGISTRY) != 0 && (resolved & OPACITY_MASK) > 1) {
+        if ((resolved & DYNAMIC) != 0 || (resolved & REGISTRY) != 0 && (resolved & OPACITY_MASK) > 1) {
             resolved |= SIDED;
         }
         return resolved;
@@ -215,6 +216,13 @@ public final class LightInfo {
 
     public static int opacity(final int info) {
         return info & OPACITY_MASK;
+    }
+
+    /** A full-strength sky column crosses both the upper cell's bottom face and the lower cell's top face. */
+    static boolean canExtrudeDirectSky(final int level, final int above, final int below) {
+        final int exitLoss = above & ((above & DYNAMIC) != 0 ? SKY_BOTTOM_ATTENUATES : OPACITY_MASK);
+        final int entryLoss = below & ((below & DYNAMIC) != 0 ? SKY_TOP_ATTENUATES : OPACITY_MASK);
+        return LightAttenuation.canExtrudeDirectSky(level, exitLoss, entryLoss);
     }
 
     public static int emission(final int info) {

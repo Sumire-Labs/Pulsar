@@ -232,8 +232,7 @@ final class RgbSkyColumnProcessor {
             // Seeding weakened values here disagreed with BFS through water
             // and could copy non-15 sky unchanged through empty sections.
             if (engine.filtersDirectSky(currentState, worldX, startY, worldZ)
-                || !LightAttenuation.canExtrudeDirectSky(currentSky,
-                    LightInfo.opacity(aboveInfo), LightInfo.opacity(currentInfo))) {
+                || !LightInfo.canExtrudeDirectSky(currentSky, aboveInfo, currentInfo)) {
                 break;
             }
 

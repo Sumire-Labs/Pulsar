@@ -25,6 +25,15 @@ class ChunkUpdateMasksTest {
         }
     }
     @Test
+    void singleSectionWorldCanRefreshItsOnlySectionWithoutAFullChunkPacket() {
+        int[] refresh = ChunkUpdateMasks.split(1, 1);
+        assertEquals(1, refresh.length);
+        assertEquals(1, refresh[0] & 0xFFFF);
+        assertNotEquals(1, refresh[0]);
+        assertNotEquals(0xFFFF, refresh[0]);
+    }
+
+    @Test
     void partialSelectionIsPreservedIncludingEmptyAndHighSections() {
         assertArrayEquals(new int[]{1 << 5}, ChunkUpdateMasks.split(1 << 5, 0xFFFF));
         assertArrayEquals(new int[]{Integer.MIN_VALUE}, ChunkUpdateMasks.split(Integer.MIN_VALUE, -1));

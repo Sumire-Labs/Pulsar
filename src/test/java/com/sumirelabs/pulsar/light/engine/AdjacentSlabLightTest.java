@@ -134,7 +134,7 @@ class AdjacentSlabLightTest {
                     }
                 }
     }
-    private static World world() throws Exception {
+    static World world() throws Exception {
         var mods = net.minecraftforge.fml.common.Loader.class.getDeclaredField("namedMods");
         mods.setAccessible(true);
         if (mods.get(net.minecraftforge.fml.common.Loader.instance()) == null)

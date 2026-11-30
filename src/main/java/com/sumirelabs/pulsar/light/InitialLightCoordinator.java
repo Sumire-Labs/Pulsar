@@ -7,7 +7,6 @@ package com.sumirelabs.pulsar.light;
 import java.util.concurrent.Future;
 
 import com.sumirelabs.pulsar.Pulsar;
-import com.sumirelabs.pulsar.light.engine.PulsarEngine;
 import com.sumirelabs.pulsar.util.CoordinateUtils;
 import com.sumirelabs.pulsar.util.SnapshotChunkMap;
 
@@ -51,13 +50,12 @@ final class InitialLightCoordinator {
             blockQueue.setFailureHandler(this::fail);
     }
 
-    ChunkLightCompletion queue(final int chunkX, final int chunkZ, final Chunk chunk,
-        final Boolean[] emptySections) {
-        return this.queue(chunkX, chunkZ, chunk, emptySections, 0, false);
+    ChunkLightCompletion queue(final int chunkX, final int chunkZ, final Chunk chunk) {
+        return this.queue(chunkX, chunkZ, chunk, 0, false);
     }
 
-    ChunkLightCompletion queueDeferred(final Chunk chunk, final Boolean[] emptySections) {
-        return this.queue(chunk.x, chunk.z, chunk, emptySections, 0, false, false);
+    ChunkLightCompletion queueDeferred(final Chunk chunk) {
+        return this.queue(chunk.x, chunk.z, chunk, 0, false, false);
     }
 
     boolean isCurrent(final long key, final long generation) {
@@ -67,26 +65,62 @@ final class InitialLightCoordinator {
         }
     }
 
+    /** Preserve edits drained by one lane while the other lane is still initializing the chunk. */
+    boolean prepareTask(final ChunkTasks task, final boolean sky) {
+        final long generation = task.initialLightChunk != null
+            ? task.initialLightGeneration
+            : task.initialLightEdgeGeneration;
+        if (generation == 0L) {
+            if (task.changedPositions == null && task.changedSectionSet == null)
+                return true;
+            final Chunk chunk = this.loadedChunks.get(task.chunkCoordinate);
+            if (chunk == null || ((PulsarChunk) chunk).pulsar$isLightReady())
+                return true;
+        }
+        synchronized (this.lock) {
+            final ChunkLightCompletion completion = this.completions.get(task.chunkCoordinate);
+            if (generation > 0L && (completion == null || completion.generation != generation))
+                return false;
+            if (completion == null || task.initialLightChunk != null)
+                return true;
+
+            final boolean edgePass = task.initialLightEdgeGeneration > 0L;
+            if (!edgePass && completion.state.hasCompletedEdges(
+                sky ? InitialLightCompletionState.SKY : InitialLightCompletionState.BLOCK)) {
+                task.editDuringPublication = completion;
+                return true;
+            }
+            final ChunkTasks earlier = sky ? completion.deferredSkyChanges : completion.deferredBlockChanges;
+            if (earlier != null)
+                task.prependChanges(earlier);
+            // Only this generation's edge pass consumes the accumulated changes.
+            // A failed replay then fails or retries this generation before publication.
+            if (sky)
+                completion.deferredSkyChanges = edgePass ? null : task;
+            else
+                completion.deferredBlockChanges = edgePass ? null : task;
+            return edgePass;
+        }
+    }
+
     /**
      * Starts a replacement generation after overflow and chains the old
      * completion to the replacement so existing waiters observe its result.
      */
     ChunkLightCompletion queueRecovery(final int chunkX, final int chunkZ, final Chunk chunk,
-        final Boolean[] emptySections,
         final int edgeRecoveryAttempts) {
-        return this.queue(chunkX, chunkZ, chunk, emptySections, edgeRecoveryAttempts, true);
+        return this.queue(chunkX, chunkZ, chunk, edgeRecoveryAttempts, true);
     }
 
     private ChunkLightCompletion queue(final int chunkX, final int chunkZ, final Chunk chunk,
-        final Boolean[] emptySections,
         final int edgeRecoveryAttempts,
         final boolean handoffSupersededCompletion) {
-        return this.queue(chunkX, chunkZ, chunk, emptySections, edgeRecoveryAttempts,
+        return this.queue(chunkX, chunkZ, chunk, edgeRecoveryAttempts,
             handoffSupersededCompletion, true);
     }
 
     private ChunkLightCompletion queue(final int chunkX, final int chunkZ, final Chunk chunk,
-        final Boolean[] emptySections, final int edgeRecoveryAttempts,
+        final int edgeRecoveryAttempts,
         final boolean handoffSupersededCompletion, final boolean enqueue) {
         if (edgeRecoveryAttempts < 0 || edgeRecoveryAttempts > MAX_RELIGHT_ATTEMPTS) {
             throw new IllegalArgumentException("Invalid edge-recovery attempt: " + edgeRecoveryAttempts);
@@ -122,10 +156,10 @@ final class InitialLightCoordinator {
                     this.blockQueue.removeChunk(chunkX, chunkZ);
             }
             if (enqueue && this.skyQueue != null) {
-                this.skyQueue.queueChunkLight(chunkX, chunkZ, chunk, emptySections, generation);
+                this.skyQueue.queueChunkLight(chunkX, chunkZ, chunk, generation);
             }
             if (enqueue && this.blockQueue != null) {
-                this.blockQueue.queueChunkLight(chunkX, chunkZ, chunk, emptySections, generation);
+                this.blockQueue.queueChunkLight(chunkX, chunkZ, chunk, generation);
             }
         }
 
@@ -177,13 +211,18 @@ final class InitialLightCoordinator {
         final ChunkLightCompletion failed;
         synchronized (this.lock) {
             final ChunkLightCompletion current = this.completions.get(task.chunkCoordinate);
-            if (generation > 0L && (current == null || current.generation != generation)
-                || generation == 0L && current != null)
-                return;
-            failed = current;
-            if (failed != null)
-                this.completions.remove(task.chunkCoordinate);
+            final ChunkLightCompletion editOwner = task.editDuringPublication;
             final Chunk chunk = this.loadedChunks.get(task.chunkCoordinate);
+            if (generation > 0L && (current == null || current.generation != generation)
+                || generation == 0L && current != null && editOwner != current)
+                return;
+            if (editOwner != null && (chunk != editOwner.chunk || current == null && !this.isInFlight(task)))
+                return;
+            // If the partner has just published, this lane still owns its queue slot.
+            // A replacement generation cannot finish on this chunk until that slot is released.
+            failed = current == null ? editOwner : current;
+            if (current != null)
+                this.completions.remove(task.chunkCoordinate);
             if (chunk != null && (failed == null || failed.chunk == chunk)) {
                 this.failedChunks.add(task.chunkCoordinate);
                 this.failedCount = this.failedChunks.size();
@@ -195,6 +234,11 @@ final class InitialLightCoordinator {
         }
         if (failed != null)
             failed.fail(failure);
+    }
+
+    private boolean isInFlight(final ChunkTasks task) {
+        return this.skyQueue != null && this.skyQueue.isInFlight(task)
+            || this.blockQueue != null && this.blockQueue.isInFlight(task);
     }
 
     /**
@@ -222,9 +266,8 @@ final class InitialLightCoordinator {
                 return true;
             }
             if (this.loadedChunks.get(task.chunkCoordinate) == completion.chunk) {
-                final Boolean[] emptySections = PulsarEngine.getEmptySectionsForChunk(completion.chunk);
                 this.queueRecovery(
-                    chunkX, chunkZ, completion.chunk, emptySections, task.edgeCheckAttempts + 1);
+                    chunkX, chunkZ, completion.chunk, task.edgeCheckAttempts + 1);
                 return true;
             }
         }

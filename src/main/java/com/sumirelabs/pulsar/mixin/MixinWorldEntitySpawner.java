@@ -15,11 +15,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import com.sumirelabs.pulsar.config.PulsarConfig;
+import com.sumirelabs.pulsar.light.PulsarChunk;
+import com.sumirelabs.pulsar.light.WorldLightManager;
 import com.sumirelabs.pulsar.world.PulsarWorld;
 
 import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.WorldEntitySpawner;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
 
 /**
  * Skip mob spawning in chunks whose Pulsar BFS hasn't completed yet.
@@ -38,7 +41,8 @@ public abstract class MixinWorldEntitySpawner {
     @Shadow
     @Final private Set<ChunkPos> eligibleChunksForSpawning;
 
-    @Inject(method = "findChunksForSpawning", at = @At("HEAD"))
+    // Vanilla clears and rebuilds the candidate set before looking up the spawn point.
+    @Inject(method = "findChunksForSpawning", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/WorldServer;getSpawnPoint()Lnet/minecraft/util/math/BlockPos;"))
     private void pulsar$skipPendingLightChunks(final WorldServer worldServerIn,
         final boolean spawnHostileMobs,
         final boolean spawnPeacefulMobs,
@@ -49,11 +53,15 @@ public abstract class MixinWorldEntitySpawner {
         if (this.eligibleChunksForSpawning == null || this.eligibleChunksForSpawning.isEmpty())
             return;
 
-        final PulsarWorld pulsarWorld = (PulsarWorld) worldServerIn;
+        final WorldLightManager manager = ((PulsarWorld) worldServerIn).pulsar$getLightManager();
+        if (manager == null)
+            return;
         final Iterator<ChunkPos> it = this.eligibleChunksForSpawning.iterator();
         while (it.hasNext()) {
             final ChunkPos pos = it.next();
-            if (pulsarWorld.pulsar$hasChunkPendingLight(pos.x, pos.z)) {
+            final Chunk chunk = manager.getLoadedChunk(pos.x, pos.z);
+            if (chunk == null || !((PulsarChunk) chunk).pulsar$isLightReady()
+                || manager.hasChunkPendingLight(pos.x, pos.z)) {
                 it.remove();
             }
         }

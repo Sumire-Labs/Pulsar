@@ -176,7 +176,7 @@ public final class LightQueue {
     }
 
     public synchronized void queueChunkLight(final int cx, final int cz, final Chunk chunk,
-        final Boolean[] emptySections, final long generation) {
+        final long generation) {
         final long key = CoordinateUtils.getChunkKey(cx, cz);
         final ChunkTasks tasks = this.getOrCreate(key);
         if ((tasks.initialLightChunk != null && tasks.initialLightGeneration > generation)
@@ -188,7 +188,6 @@ public final class LightQueue {
             this.initialLightCount++;
         }
         tasks.initialLightChunk = chunk;
-        tasks.initialLightEmptySections = emptySections;
         tasks.initialLightGeneration = generation;
         tasks.relightAttempts = 0;
         // A new propagation pass supersedes any queued edge-finalisation
@@ -246,7 +245,7 @@ public final class LightQueue {
      * occupies this chunk's queued batch
      */
     public synchronized boolean requeueChunkLight(final int cx, final int cz, final Chunk chunk,
-        final Boolean[] emptySections, final long generation,
+        final long generation,
         final int previousAttempts) {
         final long key = CoordinateUtils.getChunkKey(cx, cz);
         final ChunkTasks tasks = this.getOrCreate(key);
@@ -259,7 +258,6 @@ public final class LightQueue {
             this.initialLightCount++;
         }
         tasks.initialLightChunk = chunk;
-        tasks.initialLightEmptySections = emptySections;
         if (tasks.initialLightGeneration == generation) {
             tasks.relightAttempts = Math.max(tasks.relightAttempts, previousAttempts + 1);
         } else {
@@ -520,6 +518,10 @@ public final class LightQueue {
         return this.tasksByChunk.containsKey(key) || this.inFlightTasks.containsKey(key);
     }
 
+    synchronized boolean isInFlight(final ChunkTasks task) {
+        return this.inFlightTasks.get(task.chunkCoordinate) == task;
+    }
+
     /**
      * True while this queue has either queued work or a task currently being
      * processed by its worker. Unlike {@link #isEmpty()}, this is suitable for
@@ -565,6 +567,22 @@ public final class LightQueue {
         }
         final ChunkTasks queued = this.tasksByChunk.get(key);
         return queued == null ? null : queued.onComplete;
+    }
+
+    /** Restored chunks are marked ready before their storage and seam pass is drained. */
+    synchronized boolean hasRestoredChunkWork(long key) {
+        ChunkTasks queued = this.tasksByChunk.get(key);
+        ChunkTasks active = this.inFlightTasks.get(key);
+        return queued != null && queued.loadInitChunk != null || active != null && active.loadInitChunk != null;
+    }
+
+    synchronized void collectCurrentWork(long key, java.util.List<Future<Void>> completions) {
+        ChunkTasks active = this.inFlightTasks.get(key);
+        ChunkTasks queued = this.tasksByChunk.get(key);
+        if (active != null)
+            completions.add(active.onComplete);
+        if (queued != null)
+            completions.add(queued.onComplete);
     }
 
     /**

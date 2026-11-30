@@ -93,19 +93,18 @@ public abstract class MixinChunkVanillaLighting {
         for (int localX = 0; localX < 16; ++localX) {
             for (int localZ = 0; localZ < 16; ++localZ) {
                 this.precipitationHeightMap[localX + (localZ << 4)] = -999;
-                this.heightMap[localZ << 4 | localX] = minBlockY;
+                int columnHeight = minBlockY;
 
                 // Vanilla starts at topSegment + 16. Starting one lower skips
                 // the top row of the highest filled section.
                 for (int y = topSegment + 16; y > minBlockY; --y) {
                     if (this.pulsar$opacityAt(localX, y - 1, localZ) != 0) {
-                        this.heightMap[localZ << 4 | localX] = y;
-                        if (y < this.heightMapMinimum) {
-                            this.heightMapMinimum = y;
-                        }
+                        columnHeight = y;
                         break;
                     }
                 }
+                this.heightMap[localZ << 4 | localX] = columnHeight;
+                this.heightMapMinimum = Math.min(this.heightMapMinimum, columnHeight);
             }
         }
 
@@ -166,11 +165,11 @@ public abstract class MixinChunkVanillaLighting {
         if (newHeight < this.heightMapMinimum) {
             this.heightMapMinimum = newHeight;
         } else {
+            // Chunk.getHeightMap() exposes this live array. A different column can
+            // already be lower than our cached minimum, including in extended worlds.
             int minimum = Integer.MAX_VALUE;
             for (int height : this.heightMap) {
-                if (height < minimum) {
-                    minimum = height;
-                }
+                minimum = Math.min(minimum, height);
             }
             this.heightMapMinimum = minimum;
         }

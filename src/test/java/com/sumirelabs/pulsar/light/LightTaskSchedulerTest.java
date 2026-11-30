@@ -115,7 +115,7 @@ class LightTaskSchedulerTest {
         final AtomicLong clock = new AtomicLong();
         final LightTaskScheduler scheduler = new LightTaskScheduler(queue, clock::get);
         final Chunk chunk = new Chunk(null, 0, 0);
-        queue.queueChunkLight(0, 0, chunk, new Boolean[16], 1L);
+        queue.queueChunkLight(0, 0, chunk, 1L);
         final AtomicInteger initial = new AtomicInteger();
         final AtomicInteger edges = new AtomicInteger();
         for (int tick = 0; tick < 2; tick++) {
@@ -124,7 +124,7 @@ class LightTaskSchedulerTest {
                 if (task.initialLightChunk != null) {
                     initial.incrementAndGet();
                     queue.queueInitialLightEdgeCheckAllSections(0, 0, true, 1L, 0);
-                    queue.queueChunkLight(1, 0, chunk, new Boolean[16], 2L);
+                    queue.queueChunkLight(1, 0, chunk, 2L);
                 } else {
                     assertEquals(1L, task.initialLightEdgeGeneration);
                     edges.incrementAndGet();

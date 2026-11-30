@@ -18,6 +18,9 @@ import net.minecraft.util.EnumFacing;
  * net.minecraft.util.math.BlockPos)}.
  *
  * <p>This directional opacity applies to scalar lighting and all RGB channels.
+ * The incoming face determines how much light the cell absorbs. A face with
+ * opacity 15 also blocks outgoing light. Full-strength direct sky requires
+ * zero opacity on both faces of the vertical boundary.
  * Use {@link ColoredTranslucency} or {@link BlockLightFilters} for additional
  * per-channel absorption; these filters cannot open an opaque face.
  * Implementations must depend only on the supplied state and direction, be

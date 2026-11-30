@@ -247,9 +247,6 @@ final class LightSectionProcessor {
         if (stats != null) {
             stats.edgeBlocksTotal.addAndGet(256);
             stats.edgeBlocksSkippedTrivial.addAndGet(blocksTrivial);
-            // The old consistency shortcut is intentionally disabled because
-            // it is invalid for seam opacity greater than one.
-            stats.edgeBlocksSkippedConsistency.addAndGet(0);
             stats.edgeBlocksRecalculated.addAndGet(blocksRecalculated);
             stats.edgeBlocksMismatched.addAndGet(blocksMismatched);
         }

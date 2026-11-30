@@ -160,6 +160,22 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
             heightContext, this.pulsar$blockNibbles, pos.getX(), pos.getY(), pos.getZ()));
     }
 
+    @Inject(method = "getLightSubtracted", at = @At("HEAD"), cancellable = true)
+    private void pulsar$getLightSubtracted(final BlockPos pos, final int amount,
+        final CallbackInfoReturnable<Integer> cir) {
+        if (!this.pulsar$isLightUsable())
+            return;
+        final WorldHeightContext height = this.pulsar$getHeightContext();
+        final int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+        final int sky = (this.world.provider.hasSkyLight()
+            ? ChunkLightHelper.getSkyLight(height, this.pulsar$skyNibbles, x, y, z)
+            : 0) - amount;
+        cir.setReturnValue(sky >= 15
+            ? sky
+            : Math.max(sky,
+                ChunkLightHelper.getBlockLight(height, this.pulsar$blockNibbles, x, y, z)));
+    }
+
     @Inject(method = "<init>(Lnet/minecraft/world/World;II)V", at = @At("RETURN"), require = 0)
     private void pulsar$initFields(final World world, final int x, final int z, final CallbackInfo ci) {
         this.pulsar$heightContext = WorldUtil.getHeightContext(world);
@@ -222,13 +238,12 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
             return;
         }
 
-        final Boolean[] emptySections = PulsarEngine.getEmptySectionsForChunk(self);
         if (this.pulsar$savedLightValid) {
             this.pulsar$syncLightToVanilla();
             this.pulsar$lightReady = true;
-            manager.queueChunkLoadInit(this.x, this.z, self, emptySections);
+            manager.queueChunkLoadInit(this.x, this.z, self, PulsarEngine.getEmptySectionsForChunk(self));
         } else {
-            manager.queueChunkLight(this.x, this.z, self, emptySections);
+            manager.queueChunkLight(this.x, this.z, self);
         }
     }
 

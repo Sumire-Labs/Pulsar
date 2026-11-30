@@ -8,7 +8,7 @@ package com.sumirelabs.pulsar.light.engine;
 final class ReferenceLightSolver {
 
     enum Kind {
-        AIR, STONE, WATER, GLASS, RED_GLASS, BLUE_GLASS, TOP_SLAB, BOTTOM_SLAB, STRONG, WEAK
+        AIR, STONE, WATER, GLASS, RED_GLASS, BLUE_GLASS, TOP_SLAB, BOTTOM_SLAB, STRONG, WEAK, DIRECTIONAL
     }
     static final int WIDTH = 32, HEIGHT = 16, SIZE = WIDTH * WIDTH * HEIGHT;
     private static final int[][] STEPS = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
@@ -58,11 +58,13 @@ final class ReferenceLightSolver {
                                 if (nx < 0 || nx >= WIDTH || ny < 0 || ny >= HEIGHT || nz < 0 || nz >= WIDTH)
                                     continue;
                                 Kind source = cells[index(nx, ny, nz)];
-                                if (closed(dest, step[1]) || closed(source, -step[1]))
+                                if (closed(dest, step[1]) || closed(source, -step[1])
+                                    || step[2] != 0 && (dest == Kind.DIRECTIONAL || source == Kind.DIRECTIONAL))
                                     continue;
                                 if (step[1] == 0 && slab(dest) && slab(source) && dest != source)
                                     continue;
-                                level = Math.max(level, light[c][index(nx, ny, nz)] - absorption(dest, c, scalar));
+                                int loss = dest == Kind.DIRECTIONAL && step[0] < 0 ? 5 : absorption(dest, c, scalar);
+                                level = Math.max(level, light[c][index(nx, ny, nz)] - loss);
                             }
                             if (level != light[c][p]) {
                                 light[c][p] = level;

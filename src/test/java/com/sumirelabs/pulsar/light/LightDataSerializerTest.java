@@ -76,4 +76,13 @@ class LightDataSerializerTest {
         assertFalse(LightDataSerializer.hasCompatibleGameplayLight(root, false));
     }
 
+    @Test
+    void oldFaceOcclusionCachesRelightInBothModes() {
+        for (boolean projected : new boolean[]{false, true}) {
+            var root = saved(projected);
+            root.setInteger("version", 15);
+            assertFalse(LightDataSerializer.hasCompatibleGameplayLight(root, projected));
+        }
+    }
+
 }

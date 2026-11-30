@@ -7,6 +7,7 @@ import java.util.*;
 
 import com.sumirelabs.pulsar.api.BlockLightColors;
 import com.sumirelabs.pulsar.api.BlockLightFilters;
+import com.sumirelabs.pulsar.api.FaceLightOcclusion;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
 
@@ -17,6 +18,7 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.item.EnumDyeColor;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
@@ -27,6 +29,27 @@ import static com.sumirelabs.pulsar.light.engine.ReferenceLightSolver.*;
 public final class ReferenceLightProbe {
 
     private static final Map<Kind, IBlockState> STATES = new EnumMap<>(Kind.class);
+    private static final class DirectionalBlock extends Block implements FaceLightOcclusion {
+
+        private final int top, bottom;
+        DirectionalBlock(int scalarOpacity, int top, int bottom) {
+            super(Material.GLASS);
+            setLightOpacity(scalarOpacity);
+            this.top = top;
+            this.bottom = bottom;
+        }
+        @Override
+        public int getDirectionalLightOpacity(IBlockState state, EnumFacing face) {
+            if (face == EnumFacing.NORTH || face == EnumFacing.SOUTH)
+                return 15;
+            if (face == EnumFacing.UP)
+                return top;
+            if (face == EnumFacing.DOWN)
+                return bottom;
+            return face == EnumFacing.WEST ? 5 : 0;
+        }
+
+    }
     public static void main(String[] args) throws Exception {
         Bootstrap.register();
         var mods = net.minecraftforge.fml.common.Loader.class.getDeclaredField("namedMods");
@@ -38,6 +61,7 @@ public final class ReferenceLightProbe {
         BlockLightFilters.defaults();
         STATES.put(Kind.AIR, Blocks.AIR.getDefaultState());
         STATES.put(Kind.STONE, Blocks.STONE.getDefaultState());
+        STATES.put(Kind.DIRECTIONAL, new DirectionalBlock(0, 0, 0).getDefaultState());
         STATES.put(Kind.GLASS, Blocks.GLASS.getDefaultState());
         STATES.put(Kind.WATER, Blocks.WATER.getDefaultState());
         STATES.put(Kind.RED_GLASS, Blocks.STAINED_GLASS.getStateFromMeta(EnumDyeColor.RED.getMetadata()));
@@ -53,6 +77,7 @@ public final class ReferenceLightProbe {
             BlockLightColors.registerEmission(state, kind == Kind.STRONG ? 0xF24 : 0x161);
         }
         BlockLightColors.freeze();
+        verifyDirectionalSky();
         int comparisons = 0;
         for (int minSection : new int[]{0, -2})
             for (int seed : new int[]{91, 48392})
@@ -62,9 +87,9 @@ public final class ReferenceLightProbe {
                     f.compare("initial");
                     comparisons++;
                     int[][] edits = {{15, 8, 15}, {16, 8, 15}, {14, 8, 15}, {18, 8, 15}, {16, 9, 15}, {15, 8, 15},
-                        {16, 8, 15}, {14, 8, 15}};
+                        {16, 8, 15}, {14, 8, 15}, {15, 8, 15}, {15, 8, 15}};
                     Kind[] values = {Kind.STRONG, Kind.RED_GLASS, Kind.AIR, Kind.WEAK, Kind.STONE, Kind.AIR,
-                        Kind.BLUE_GLASS, Kind.STRONG};
+                        Kind.BLUE_GLASS, Kind.STRONG, Kind.DIRECTIONAL, Kind.AIR};
                     for (int i = 0; i < edits.length; i++) {
                         int[] pos = edits[i];
                         f.change(pos[0], pos[1], pos[2], values[i]);
@@ -73,6 +98,35 @@ public final class ReferenceLightProbe {
                     }
                 }
         System.out.println("REFERENCE_LIGHT_PASS comparisons=" + comparisons + " cellsPerComparison=" + SIZE);
+    }
+
+    private static void verifyDirectionalSky() throws Exception {
+        for (int kind : new int[]{5, 6, 7}) {
+            Fixture fixture = new Fixture(kind, 0, 91);
+            PulsarEngine engine = fixture.engine;
+            var section = engine.getChunkSection(0, 0, 0);
+            for (int y = 0; y < 16; y++)
+                for (int z = 5; z <= 11; z++)
+                    for (int x = 5; x <= 11; x++)
+                        section.set(x, y, z, (x == 8 && z == 8 ? Blocks.AIR : Blocks.STONE).getDefaultState());
+            // The blind side chamber can only receive light through the block's closed north face.
+            section.set(8, 13, 7, Blocks.AIR.getDefaultState());
+            int white = fixture.packed ? 0x010101 : 1;
+            engine.setLightLevel(8, 14, 8, 15 * white);
+            var changed = new it.unimi.dsi.fastutil.ints.IntOpenHashSet(new int[]{13 << 8 | 8 << 4 | 8});
+            // Each row gives scalar opacity, top loss, bottom loss, expected cell and expected cell below.
+            for (int[] gate : new int[][]{{15, 0, 0, 15, 15}, {0, 15, 0, 0, 0}, {0, 4, 0, 11, 10},
+                {0, 0, 15, 15, 0}, {15, 0, 0, 15, 15}}) {
+                section.set(8, 13, 8, new DirectionalBlock(gate[0], gate[1], gate[2]).getDefaultState());
+                engine.processBlockPositionChanges(null, 0, 0, changed);
+                if (engine.getLightLevel(8, 13, 8) != gate[3] * white
+                    || engine.getLightLevel(8, 12, 8) != gate[4] * white
+                    || engine.getLightLevel(8, 13, 7) != 0)
+                    throw new AssertionError("Directional sky kind=" + kind + " gate=" + Arrays.toString(gate)
+                        + " actual=" + engine.getLightLevel(8, 13, 8) + "," + engine.getLightLevel(8, 12, 8)
+                        + "," + engine.getLightLevel(8, 13, 7));
+            }
+        }
     }
     static final class Fixture {
 

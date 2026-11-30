@@ -172,7 +172,7 @@ final class RgbPackedSkyColumnProcessor {
             var state = engine.getBlockState(x, y, z);
             int info = engine.lightInfoAt(state, x, y, z);
             int stopped;
-            if (!LightAttenuation.canExtrudeDirectSky(15, LightInfo.opacity(aboveInfo), LightInfo.opacity(info)))
+            if (!LightInfo.canExtrudeDirectSky(15, aboveInfo, info))
                 stopped = active;
             else
                 stopped = active & PackedRgbLight.channelPresenceMask(RgbLightAccess.packedAbsorption(
@@ -183,7 +183,8 @@ final class RgbPackedSkyColumnProcessor {
             active &= ~stopped;
             if (active == 0)
                 break;
-            boolean appended = engine.appendToIncreaseQueue(engine.entry(x, y, z, active, directions, 0));
+            boolean appended = engine.appendToIncreaseQueue(engine.entry(x, y, z, active, directions,
+                PackedRgbChannelEngine.sided(info)));
             if (engine.getNibbleFromCache(x >> 4, y >> 4, z >> 4) == null) {
                 if (appended)
                     --engine.increaseQueueInitialLength;

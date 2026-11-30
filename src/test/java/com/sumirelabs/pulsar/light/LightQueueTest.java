@@ -25,7 +25,7 @@ class LightQueueTest {
             for (int round = 0; round < 32; round++) {
                 queue.queueBlockChange(0, 64, 0);
                 queue.queueEdgeCheck(0, 0, 0, true);
-                queue.queueChunkLight(0, 0, new net.minecraft.world.chunk.Chunk(null, 0, 0), null, 1L);
+                queue.queueChunkLight(0, 0, new net.minecraft.world.chunk.Chunk(null, 0, 0), 1L);
                 final Future<Void> completion = queue.getPendingWorkFuture(0L);
                 if (path == 4) {
                     queue.removeChunk(0, 0);

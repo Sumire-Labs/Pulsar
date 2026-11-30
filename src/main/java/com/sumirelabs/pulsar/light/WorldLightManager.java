@@ -4,8 +4,10 @@
 
 package com.sumirelabs.pulsar.light;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutorService;
@@ -20,6 +22,7 @@ import com.sumirelabs.pulsar.config.PulsarConfig;
 import com.sumirelabs.pulsar.light.engine.PulsarEngine;
 import com.sumirelabs.pulsar.light.engine.ScalarBlockEngine;
 import com.sumirelabs.pulsar.light.engine.ScalarSkyEngine;
+import com.sumirelabs.pulsar.rgb.CanonicalLightSnapshot;
 import com.sumirelabs.pulsar.util.CoordinateUtils;
 import com.sumirelabs.pulsar.util.SnapshotChunkMap;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
@@ -67,6 +70,25 @@ public final class WorldLightManager {
     private final DeferredChunkUpdates<Chunk> deferredChunkUpdates = new DeferredChunkUpdates<>();
     private InitialChunkSendRetries<PlayerChunkMapEntry, Chunk> deferredInitialChunkSends;
     private final DeferredChunkUpdates<Chunk> deferredRelightRefreshes = new DeferredChunkUpdates<>();
+    private static final class SentNeighbour {
+
+        final PlayerChunkMapEntry entry;
+        final Chunk chunk;
+        CanonicalLightSnapshot light;
+        int sections = -1;
+        long afterSamples = -1L;
+        List<Future<Void>> work;
+        boolean newNeighbour = true;
+
+        SentNeighbour(PlayerChunkMapEntry entry, Chunk chunk, CanonicalLightSnapshot light) {
+            this.entry = entry;
+            this.chunk = chunk;
+            this.light = light;
+        }
+
+    }
+    private long publishedSampleRounds;
+    private final DeferredChunkUpdates<SentNeighbour> deferredSeamRefreshes = new DeferredChunkUpdates<>();
     private final DeferredChunkWatches<PlayerChunkMapEntry, Chunk, EntityPlayerMP> deferredChunkWatches = new DeferredChunkWatches<>();
 
     // Queues for sky and block light. On the server each is drained by its
@@ -134,9 +156,39 @@ public final class WorldLightManager {
     }
 
     public void registerChunk(final Chunk chunk) {
-        if (!this.world.isRemote)
+        if (!this.world.isRemote) {
+            if (this.getLoadedChunk(chunk.x, chunk.z) != chunk)
+                this.captureSentNeighbours(chunk.x, chunk.z);
             this.captureChunkLight(chunk);
+        }
         this.loadedChunkMap.put(CoordinateUtils.getChunkKey(chunk.x, chunk.z), chunk);
+    }
+
+    private void captureSentNeighbours(int cx, int cz) {
+        if (!(this.world instanceof WorldServer server) || server.getPlayerChunkMap() == null)
+            return;
+        // Both initial propagation and restored edge checks can reach diagonally.
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                if ((dx | dz) == 0)
+                    continue;
+                long key = CoordinateUtils.getChunkKey(cx + dx, cz + dz);
+                PlayerChunkMapEntry entry = server.getPlayerChunkMap().getEntry(cx + dx, cz + dz);
+                if (entry == null || !entry.isSentToPlayers())
+                    continue;
+                Chunk chunk = entry.getChunk();
+                if (chunk == null || this.loadedChunkMap.get(key) != chunk)
+                    continue;
+                SentNeighbour pending = this.deferredSeamRefreshes.get(key);
+                if (pending == null || pending.entry != entry || pending.chunk != chunk)
+                    this.deferredSeamRefreshes.defer(key, new SentNeighbour(entry, chunk,
+                        new CanonicalLightSnapshot((PulsarChunk) chunk, this.skyQueue != null)));
+                else {
+                    pending.sections = -1;
+                    pending.newNeighbour = true;
+                }
+            }
+        }
     }
 
     public void unregisterChunk(final int cx, final int cz) {
@@ -146,6 +198,7 @@ public final class WorldLightManager {
         if (this.deferredInitialChunkSends != null)
             this.deferredInitialChunkSends.remove(CoordinateUtils.getChunkKey(cx, cz));
         this.deferredRelightRefreshes.remove(CoordinateUtils.getChunkKey(cx, cz));
+        this.deferredSeamRefreshes.remove(CoordinateUtils.getChunkKey(cx, cz));
         this.loadedChunkMap.remove(CoordinateUtils.getChunkKey(cx, cz));
         this.contextualLight.unload(cx, cz);
         if (this.rgbContextualLight != null)
@@ -172,6 +225,7 @@ public final class WorldLightManager {
             this.deferredLightChecks.drain(
                 (pos, chunk) -> this.getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4) == chunk,
                 this::queueSampledBlockChange);
+            this.publishedSampleRounds++;
             if (measure)
                 this.stats.recordSampleFlush(System.nanoTime() - start);
         }
@@ -192,17 +246,15 @@ public final class WorldLightManager {
     }
 
     /**
-     * True when all four horizontal neighbours are loaded and light-ready.
-     * Edge checks run horizontally only, so once the four neighbours' inline
-     * checks have run, this chunk's seam light is final — safe to send to
-     * clients (1.12.2 has no light packet to correct a chunk afterwards).
+     * Wait for loaded neighbours to finish their edges. A neighbour beyond the
+     * view distance may never load; its arrival reconciles already-sent chunks.
      */
     public boolean areNeighboursLightReady(final int cx, final int cz) {
         for (int i = 0; i < 4; ++i) {
             final int nx = cx + ((i == 0) ? 1 : (i == 1) ? -1 : 0);
             final int nz = cz + ((i == 2) ? 1 : (i == 3) ? -1 : 0);
             final Chunk neighbour = this.loadedChunkMap.get(CoordinateUtils.getChunkKey(nx, nz));
-            if (neighbour == null || !((PulsarChunk) neighbour).pulsar$isLightReady()) {
+            if (neighbour != null && !((PulsarChunk) neighbour).pulsar$isLightReady()) {
                 return false;
             }
         }
@@ -266,8 +318,8 @@ public final class WorldLightManager {
             this.blockQueue.queueSectionChange(cx, sectionY, cz, empty);
     }
 
-    public void queueChunkLight(final int cx, final int cz, final Chunk chunk, final Boolean[] emptySections) {
-        this.initialLighting.queue(cx, cz, chunk, emptySections);
+    public void queueChunkLight(final int cx, final int cz, final Chunk chunk) {
+        this.initialLighting.queue(cx, cz, chunk);
     }
 
     /** Initialize restored storage and reconcile server seams against current neighbors. */
@@ -426,6 +478,24 @@ public final class WorldLightManager {
         return !this.hasPendingLightWorkNear(cx, cz) && !this.hasFailedLightWorkNear(cx, cz);
     }
 
+    /** Initial and restored seam jobs own the baseline. Later ordinary edits have independent publications. */
+    public boolean canSendPublishedChunkLight(int cx, int cz) {
+        if (this.getLoadedChunk(cx, cz) == null)
+            return false;
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                long key = CoordinateUtils.getChunkKey(cx + dx, cz + dz);
+                Chunk neighbour = this.loadedChunkMap.get(key);
+                if (this.initialLighting.hasFailed(key)
+                    || neighbour != null && !((PulsarChunk) neighbour).pulsar$isLightReady()
+                    || this.skyQueue != null && this.skyQueue.hasRestoredChunkWork(key)
+                    || this.blockQueue != null && this.blockQueue.hasRestoredChunkWork(key))
+                    return false;
+            }
+        }
+        return true;
+    }
+
     public void deferInitialChunkSend(PlayerChunkMapEntry entry, Chunk chunk) {
         if (this.deferredInitialChunkSends == null)
             this.deferredInitialChunkSends = new InitialChunkSendRetries<>();
@@ -471,7 +541,7 @@ public final class WorldLightManager {
         if (!(this.world instanceof WorldServer serverWorld))
             return;
         if (this.deferredChunkWatches.isEmpty() && this.deferredChunkUpdates.size() == 0
-            && this.deferredRelightRefreshes.size() == 0)
+            && this.deferredRelightRefreshes.size() == 0 && this.deferredSeamRefreshes.size() == 0)
             return;
         this.deferredChunkWatches.drain((entry, chunk) -> entry.getChunk() == chunk
             && this.getLoadedChunk(chunk.x, chunk.z) == chunk
@@ -499,8 +569,76 @@ public final class WorldLightManager {
             return this.canSendUpdatedChunkLight(chunk.x, chunk.z)
                 ? DeferredChunkUpdates.Decision.SEND
                 : DeferredChunkUpdates.Decision.WAIT;
-        }, (key, chunk) -> this.sendChunkLightRefresh(serverWorld.getPlayerChunkMap().getEntry(chunk.x, chunk.z),
-            chunk, this.heightContext.getFullChunkSectionMask()));
+        }, (key, chunk) -> {
+            this.deferredSeamRefreshes.remove(key);
+            this.sendChunkLightRefresh(serverWorld.getPlayerChunkMap().getEntry(chunk.x, chunk.z),
+                chunk, this.heightContext.getFullChunkSectionMask());
+        });
+        this.deferredSeamRefreshes.drain((key, sent) -> {
+            Chunk chunk = sent.chunk;
+            if (this.loadedChunkMap.get(key) != chunk
+                || serverWorld.getPlayerChunkMap().getEntry(chunk.x, chunk.z) != sent.entry
+                || !sent.entry.isSentToPlayers())
+                return DeferredChunkUpdates.Decision.DROP;
+            return this.seamWorkFinished(sent) && this.canSendPublishedChunkLight(chunk.x, chunk.z)
+                ? DeferredChunkUpdates.Decision.SEND
+                : DeferredChunkUpdates.Decision.WAIT;
+        }, this::refreshSentNeighbour);
+    }
+
+    /** Wait only for batches already present at the sampling boundary after this packet.
+     * A steady stream of later edits must not extend this wait. */
+    private boolean seamWorkFinished(SentNeighbour sent) {
+        if (sent.afterSamples >= 0L) {
+            if (sent.afterSamples == this.publishedSampleRounds)
+                return false;
+            sent.afterSamples = -1L;
+            sent.work = new ArrayList<>();
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    long key = CoordinateUtils.getChunkKey(sent.chunk.x + dx, sent.chunk.z + dz);
+                    if (this.skyQueue != null)
+                        this.skyQueue.collectCurrentWork(key, sent.work);
+                    if (this.blockQueue != null)
+                        this.blockQueue.collectCurrentWork(key, sent.work);
+                }
+            }
+        }
+        if (sent.work != null)
+            for (Future<Void> task : sent.work)
+                if (!task.isDone())
+                    return false;
+        return true;
+    }
+
+    private void refreshSentNeighbour(long key, SentNeighbour sent) {
+        SPacketChunkData[] packets;
+        synchronized (sent.chunk) {
+            PulsarChunk chunk = (PulsarChunk) sent.chunk;
+            int changed = sent.light.changedSectionMask(chunk, this.heightContext, sent.sections);
+            // A section packet carries live blocks as well as published light. If edits were
+            // already queued, correct those same sections after their publications reach us.
+            if ((changed != 0 || sent.newNeighbour)
+                && (this.hasPendingLightWorkNear(sent.chunk.x, sent.chunk.z)
+                    || this.deferredLightChecks.hasPending())) {
+                if (changed != 0) {
+                    sent.light = new CanonicalLightSnapshot(chunk, this.skyQueue != null);
+                    sent.sections = changed;
+                }
+                sent.newNeighbour = false;
+                sent.afterSamples = this.publishedSampleRounds;
+                sent.work = null;
+                this.deferredSeamRefreshes.defer(key, sent);
+            }
+            if (changed == 0)
+                return;
+            int[] masks = ChunkUpdateMasks.split(changed, this.heightContext.getFullChunkSectionMask());
+            packets = new SPacketChunkData[masks.length];
+            for (int i = 0; i < masks.length; i++)
+                packets[i] = new SPacketChunkData(sent.chunk, masks[i]);
+        }
+        for (SPacketChunkData packet : packets)
+            sent.entry.sendPacket(packet);
     }
 
     /** Refresh an existing client chunk without unloading its tracked entities. */
@@ -519,10 +657,7 @@ public final class WorldLightManager {
         if (!this.world.isRemote)
             this.lightingGate.readLock().lock();
         try {
-            long generation = task.initialLightChunk != null
-                ? task.initialLightGeneration
-                : task.initialLightEdgeGeneration;
-            if (generation > 0L && !this.initialLighting.isCurrent(task.chunkCoordinate, generation))
+            if (!this.initialLighting.prepareTask(task, sky))
                 return;
             if (this.usesAuthoritativeClientLight(sky)) {
                 if (task.initialLightChunk != null)
@@ -871,16 +1006,15 @@ public final class WorldLightManager {
                     new java.util.concurrent.CancellationException("Chunk unloaded during retry"));
                 return false;
             }
-            final Boolean[] emptySections = PulsarEngine.getEmptySectionsForChunk(chunk);
             if (task.initialLightGeneration <= 0L) {
                 // An ordinary block/section/edge task has no completion state
                 // to release. Promote its recovery to a coordinated relight
                 // of every active lane so final sync and edge checks run.
-                this.initialLighting.queueRecovery(cx, cz, chunk, emptySections, 0);
+                this.initialLighting.queueRecovery(cx, cz, chunk, 0);
                 return true;
             }
 
-            queue.requeueChunkLight(cx, cz, chunk, emptySections,
+            queue.requeueChunkLight(cx, cz, chunk,
                 task.initialLightGeneration, task.relightAttempts);
             // A false return means a newer generation is already queued. It
             // still supersedes this attempt, so the old generation must not
@@ -901,8 +1035,7 @@ public final class WorldLightManager {
             return false;
         if (!this.world.isRemote)
             this.captureChunkLight(chunk);
-        final Boolean[] emptySections = PulsarEngine.getEmptySectionsForChunk(chunk);
-        final ChunkLightCompletion completion = this.initialLighting.queue(cx, cz, chunk, emptySections);
+        final ChunkLightCompletion completion = this.initialLighting.queue(cx, cz, chunk);
         this.refreshAfterRelight(key, completion);
         return true;
     }
@@ -916,8 +1049,7 @@ public final class WorldLightManager {
             final long key = CoordinateUtils.getChunkKey(chunk.x, chunk.z);
             if (this.loadedChunkMap.get(key) != chunk)
                 continue;
-            var completion = this.initialLighting.queue(chunk.x, chunk.z, chunk,
-                PulsarEngine.getEmptySectionsForChunk(chunk));
+            var completion = this.initialLighting.queue(chunk.x, chunk.z, chunk);
             this.refreshAfterRelight(key, completion);
             ++count;
         }
@@ -967,8 +1099,7 @@ public final class WorldLightManager {
                 continue;
             this.captureChunkLight(chunk);
             targets.put(key, chunk);
-            final ChunkLightCompletion completion = this.initialLighting.queueDeferred(chunk,
-                PulsarEngine.getEmptySectionsForChunk(chunk));
+            final ChunkLightCompletion completion = this.initialLighting.queueDeferred(chunk);
             final ChunkTasks task = new ChunkTasks(key);
             task.initialLightChunk = chunk;
             task.initialLightGeneration = completion.generation;
@@ -1035,13 +1166,12 @@ public final class WorldLightManager {
                 if (this.loadedChunkMap.get(entry.getKey()) != task.initialLightChunk
                     || !this.initialLighting.isCurrent(entry.getKey(), task.initialLightGeneration))
                     continue;
-                final Boolean[] empty = PulsarEngine.getEmptySectionsForChunk(task.initialLightChunk);
                 if (this.skyQueue != null)
                     this.skyQueue.queueChunkLight(task.initialLightChunk.x,
-                        task.initialLightChunk.z, task.initialLightChunk, empty, task.initialLightGeneration);
+                        task.initialLightChunk.z, task.initialLightChunk, task.initialLightGeneration);
                 if (this.blockQueue != null)
                     this.blockQueue.queueChunkLight(task.initialLightChunk.x,
-                        task.initialLightChunk.z, task.initialLightChunk, empty, task.initialLightGeneration);
+                        task.initialLightChunk.z, task.initialLightChunk, task.initialLightGeneration);
             }
         } finally {
             this.lightingGate.writeLock().unlock();
@@ -1218,6 +1348,7 @@ public final class WorldLightManager {
         if (this.deferredInitialChunkSends != null)
             this.deferredInitialChunkSends.clear();
         this.deferredRelightRefreshes.clear();
+        this.deferredSeamRefreshes.clear();
         this.deferredChunkWatches.clear();
         if (this.rgbContextualLight != null)
             this.rgbContextualLight.clear();

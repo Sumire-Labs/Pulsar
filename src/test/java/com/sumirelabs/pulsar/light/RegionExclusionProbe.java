@@ -45,10 +45,19 @@ public final class RegionExclusionProbe {
             return reportedHeight > 0 ? reportedHeight : super.getHeight();
         }
         volatile Runnable onPublication;
+        CountDownLatch resumeSky;
         ProbeWorld() {
             super(null, null, null, 0, null);
         }
         public Chunk pulsar$getAnyChunkImmediately(int x, int z) {
+            if (resumeSky != null && Thread.currentThread().getName().equals("Pulsar-Sky")) {
+                try {
+                    if (!resumeSky.await(10, TimeUnit.SECONDS))
+                        throw new AssertionError("Sky initialization did not resume");
+                } catch (InterruptedException interrupted) {
+                    throw new AssertionError(interrupted);
+                }
+            }
             Runnable hook = onPublication;
             if (hook != null && x == 0 && z == 0 && StackWalker.getInstance()
                 .walk(s -> s.anyMatch(f -> f.getMethodName().equals("publishCacheNibble")))) {
@@ -127,6 +136,8 @@ public final class RegionExclusionProbe {
                         + " maxJobs=" + result.parallelism + " hash=" + result.finalHash);
                 }
         } else {
+            editsBetweenInitialLanes();
+            SpawnCandidateProbe.check();
             zeroBasedHeightBoundary();
             int rounds = Integer.getInteger("pulsar.region.rounds", 8);
             for (int spacing : new int[]{0, 4, 5})
@@ -480,6 +491,57 @@ public final class RegionExclusionProbe {
             checkPoints(world, 0, 0, false);
         System.out.println("REGION_LIFECYCLE_PASS replacement=" + replace);
     }
+    private static void editsBetweenInitialLanes() throws Exception {
+        var features = com.sumirelabs.pulsar.config.PulsarConfig.features;
+        int previousThreads = features.experimentalServerLightThreads;
+        features.experimentalServerLightThreads = 0;
+        ProbeWorld world = world();
+        world.height = HEIGHT;
+        world.resumeSky = new CountDownLatch(1);
+        for (int z = -1; z <= 1; z++)
+            for (int x = -1; x <= 1; x++)
+                addChunk(world, x, z, false);
+        var manager = new WorldLightManager(world, true, true);
+        try {
+            for (Chunk chunk : world.chunks.values())
+                manager.registerChunk(chunk);
+            Chunk center = world.pulsar$getAnyChunkImmediately(0, 0);
+            manager.queueChunkLight(0, 0, center);
+            var queueField = WorldLightManager.class.getDeclaredField("blockQueue");
+            queueField.setAccessible(true);
+            LightQueue blockQueue = (LightQueue) queueField.get(manager);
+            waitForBlockTask(blockQueue);
+
+            var section = new ExtendedBlockStorage(160, true);
+            center.getBlockStorageArray()[10] = section;
+            section.set(8, 0, 8, Blocks.GLOWSTONE.getDefaultState());
+            manager.queueSectionChange(0, 10, 0, false);
+            manager.queueSampledBlockChange(8, 160, 8);
+            waitForBlockTask(blockQueue);
+            if (((PulsarChunk) center).pulsar$isLightUsable())
+                throw new AssertionError("The edit must arrive before sky initialization");
+
+            var coordinatorField = WorldLightManager.class.getDeclaredField("initialLighting");
+            coordinatorField.setAccessible(true);
+            var completion = ((InitialLightCoordinator) coordinatorField.get(manager)).getPendingFuture(0);
+            world.resumeSky.countDown();
+            completion.get(10, TimeUnit.SECONDS);
+            PulsarChunk lit = (PulsarChunk) center;
+            if (!lit.pulsar$isLightReady()
+                || ChunkLightHelper.getBlockLight(HEIGHT, lit.pulsar$getBlockNibbles(), 8, 160, 8) != 15)
+                throw new AssertionError("Lost the interior block edit during initial lighting");
+        } finally {
+            world.resumeSky.countDown();
+            manager.shutdown();
+            features.experimentalServerLightThreads = previousThreads;
+        }
+    }
+
+    private static void waitForBlockTask(LightQueue queue) throws Exception {
+        for (Future<Void> batch; (batch = queue.getPendingWorkFuture(0)) != null;)
+            batch.get(10, TimeUnit.SECONDS);
+    }
+
     private static ProbeWorld world() throws Exception {
         var unsafe = Class.forName("sun.misc.Unsafe");
         var singleton = unsafe.getDeclaredField("theUnsafe");

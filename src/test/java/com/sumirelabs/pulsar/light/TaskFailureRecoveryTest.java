@@ -103,6 +103,134 @@ class TaskFailureRecoveryTest {
 
     }
     @Test
+    void deferredEditsMergeInOrderAndAReplacementGenerationDropsOldEdits() throws Exception {
+        var chunk = allocate(AuditChunk.class);
+        var loaded = new SnapshotChunkMap();
+        loaded.put(0, chunk);
+        var sky = new LightQueue(WorldHeightContext.VANILLA);
+        var block = new LightQueue(WorldHeightContext.VANILLA);
+        var coordinator = new InitialLightCoordinator(loaded, sky, block);
+        for (boolean replace : new boolean[]{true, false}) {
+            coordinator.queue(0, 0, chunk);
+            var initial = block.removeFirstTask();
+            coordinator.completeInitial(initial, InitialLightCompletionState.BLOCK);
+            block.completeTask(initial);
+            for (int position : new int[]{1, 2}) {
+                block.queueBlockChange(position, 64, 0);
+                block.queueSectionChange(0, 4, 0, position == 1);
+                var edits = block.removeFirstTask();
+                assertFalse(coordinator.prepareTask(edits, false));
+                block.completeTask(edits);
+            }
+            if (replace) {
+                coordinator.queueRecovery(0, 0, chunk, 1);
+                initial = block.removeFirstTask();
+                coordinator.completeInitial(initial, InitialLightCompletionState.BLOCK);
+                block.completeTask(initial);
+            }
+            initial = sky.removeFirstTask();
+            coordinator.completeInitial(initial, InitialLightCompletionState.SKY);
+            sky.completeTask(initial);
+            var edge = block.removeFirstTask();
+            assertTrue(coordinator.prepareTask(edge, false));
+            if (replace) {
+                assertNull(edge.changedPositions);
+                assertNull(edge.changedSectionSet);
+            } else {
+                assertEquals(2, edge.changedPositions.size());
+                assertTrue(edge.changedPositions.contains((64 << 8) | 1));
+                assertTrue(edge.changedPositions.contains((64 << 8) | 2));
+                assertEquals(Boolean.FALSE, edge.changedSectionSet[4]);
+            }
+            coordinator.completeEdges(edge, InitialLightCompletionState.BLOCK);
+            block.completeTask(edge);
+            edge = sky.removeFirstTask();
+            assertTrue(coordinator.prepareTask(edge, true));
+            assertNull(edge.changedPositions);
+            coordinator.completeEdges(edge, InitialLightCompletionState.SKY);
+            sky.completeTask(edge);
+            assertTrue(chunk.ready);
+        }
+    }
+
+    @Test
+    void editFailureAfterThisLanesEdgeInvalidatesItsOwnChunkBeforeOrAfterPublication() throws Exception {
+        for (boolean partnerAlreadyFinished : new boolean[]{false, true}) {
+            var phase = editAfterBlockEdge();
+            if (partnerAlreadyFinished)
+                phase.finishSky();
+            phase.coordinator.fail(phase.edit, new IllegalStateException("INJECTED_EDIT_FAILURE"));
+            phase.block.completeTask(phase.edit);
+            if (!partnerAlreadyFinished)
+                phase.finishSky();
+            assertTrue(phase.coordinator.hasFailed(0));
+            assertFalse(phase.chunk.ready);
+            assertFalse(phase.chunk.usable);
+            assertFalse(phase.chunk.saved);
+            if (!partnerAlreadyFinished)
+                assertThrows(java.util.concurrent.ExecutionException.class, phase.generation.future::get);
+        }
+    }
+
+    @Test
+    void lateEditFailureCannotInvalidateAReplacementChunkOrGeneration() throws Exception {
+        for (boolean replaceChunk : new boolean[]{false, true}) {
+            var phase = editAfterBlockEdge();
+            phase.finishSky();
+            if (replaceChunk) {
+                phase.coordinator.removeChunk(0, 0);
+                var replacement = allocate(AuditChunk.class);
+                replacement.ready = replacement.usable = replacement.saved = true;
+                phase.loaded.put(0, replacement);
+                phase.coordinator.fail(phase.edit, new IllegalStateException("Detached edit"));
+                assertTrue(replacement.ready);
+            } else {
+                var replacement = phase.coordinator.queue(0, 0, phase.chunk);
+                phase.coordinator.fail(phase.edit, new IllegalStateException("Superseded edit"));
+                assertTrue(phase.coordinator.isCurrent(0, replacement.generation));
+                assertFalse(replacement.future.isDone());
+            }
+            phase.block.completeTask(phase.edit);
+            assertFalse(phase.coordinator.hasFailed(0));
+        }
+    }
+
+    private record PublishingEdit(AuditChunk chunk, SnapshotChunkMap loaded, LightQueue block, LightQueue sky,
+        InitialLightCoordinator coordinator, ChunkLightCompletion generation, ChunkTasks edit) {
+
+        void finishSky() {
+            var edge = sky.removeFirstTask();
+            coordinator.completeEdges(edge, InitialLightCompletionState.SKY);
+            sky.completeTask(edge);
+        }
+
+    }
+
+    private static PublishingEdit editAfterBlockEdge() throws Exception {
+        var chunk = allocate(AuditChunk.class);
+        chunk.saved = true;
+        var loaded = new SnapshotChunkMap();
+        loaded.put(0, chunk);
+        var block = new LightQueue(WorldHeightContext.VANILLA);
+        var sky = new LightQueue(WorldHeightContext.VANILLA);
+        var coordinator = new InitialLightCoordinator(loaded, sky, block);
+        var generation = coordinator.queue(0, 0, chunk);
+        var blockInitial = block.removeFirstTask();
+        coordinator.completeInitial(blockInitial, InitialLightCompletionState.BLOCK);
+        block.completeTask(blockInitial);
+        var skyInitial = sky.removeFirstTask();
+        coordinator.completeInitial(skyInitial, InitialLightCompletionState.SKY);
+        sky.completeTask(skyInitial);
+        var blockEdge = block.removeFirstTask();
+        coordinator.completeEdges(blockEdge, InitialLightCompletionState.BLOCK);
+        block.completeTask(blockEdge);
+        block.queueBlockChange(8, 65, 8);
+        var edit = block.removeFirstTask();
+        assertTrue(coordinator.prepareTask(edit, false));
+        return new PublishingEdit(chunk, loaded, block, sky, coordinator, generation, edit);
+    }
+
+    @Test
     void failedEdgeTasksAreNeverPublished() throws Exception {
         for (boolean sky : new boolean[]{false, true})
             run(sky, false);
@@ -120,9 +248,9 @@ class TaskFailureRecoveryTest {
         loaded.put(0, chunk);
         var queue = new LightQueue(WorldHeightContext.VANILLA);
         var coordinator = new InitialLightCoordinator(loaded, null, queue);
-        var first = coordinator.queue(0, 0, chunk, new Boolean[16]);
+        var first = coordinator.queue(0, 0, chunk);
         var stale = queue.removeFirstTask();
-        var replacement = coordinator.queue(0, 0, chunk, new Boolean[16]);
+        var replacement = coordinator.queue(0, 0, chunk);
         coordinator.fail(stale, new IllegalStateException("Old failure"));
         queue.completeTask(stale);
         assertTrue(coordinator.isCurrent(0, replacement.generation));
@@ -136,7 +264,7 @@ class TaskFailureRecoveryTest {
         assertTrue(chunk.ready);
         assertTrue(replacement.published);
         assertFalse(first.published);
-        var failing = coordinator.queue(0, 0, chunk, new Boolean[16]);
+        var failing = coordinator.queue(0, 0, chunk);
         var task = queue.removeFirstTask();
         chunk.saved = true;
         var failure = new IllegalStateException("Current failure");
@@ -152,7 +280,7 @@ class TaskFailureRecoveryTest {
             () -> failing.future.get(2, java.util.concurrent.TimeUnit.SECONDS)).getCause());
         assertSame(failure, assertThrows(java.util.concurrent.ExecutionException.class,
             currentTask.onComplete::get).getCause());
-        var recovered = coordinator.queue(0, 0, chunk, new Boolean[16]);
+        var recovered = coordinator.queue(0, 0, chunk);
         task = queue.removeFirstTask();
         coordinator.completeInitial(task, 2);
         queue.completeTask(task);
@@ -171,8 +299,8 @@ class TaskFailureRecoveryTest {
         loaded.put(0, chunk);
         var queue = new LightQueue(WorldHeightContext.VANILLA);
         var coordinator = new InitialLightCoordinator(loaded, null, queue);
-        var original = coordinator.queue(0, 0, chunk, new Boolean[16]);
-        var recovered = coordinator.queueRecovery(0, 0, chunk, new Boolean[16], 1);
+        var original = coordinator.queue(0, 0, chunk);
+        var recovered = coordinator.queueRecovery(0, 0, chunk, 1);
         var task = queue.removeFirstTask();
         var cause = new IllegalStateException("Recovery failed");
         coordinator.fail(task, cause);
@@ -204,7 +332,7 @@ class TaskFailureRecoveryTest {
                 loaded.put(0, chunk);
                 var queue = new LightQueue(WorldHeightContext.VANILLA);
                 var coordinator = new InitialLightCoordinator(loaded, sky ? queue : null, sky ? null : queue);
-                var completion = coordinator.queue(0, 0, chunk, new Boolean[16]);
+                var completion = coordinator.queue(0, 0, chunk);
                 var initial = queue.removeFirstTask();
                 coordinator.completeInitial(initial, sky ? 1 : 2);
                 queue.completeTask(initial);
@@ -250,7 +378,7 @@ class TaskFailureRecoveryTest {
             loaded.put(0, chunk);
             var queue = new LightQueue(WorldHeightContext.VANILLA);
             var coordinator = new InitialLightCoordinator(loaded, sky ? queue : null, sky ? null : queue);
-            var completion = coordinator.queue(0, 0, chunk, new Boolean[16]);
+            var completion = coordinator.queue(0, 0, chunk);
             var task = queue.removeFirstTask();
             var manager = allocate(WorldLightManager.class);
             set(manager, "loadedChunkMap", loaded);
@@ -285,7 +413,7 @@ class TaskFailureRecoveryTest {
         loaded.put(0, chunk);
         var queue = new LightQueue(WorldHeightContext.VANILLA);
         var coordinator = new InitialLightCoordinator(loaded, null, queue);
-        var original = coordinator.queue(0, 0, chunk, new Boolean[16]);
+        var original = coordinator.queue(0, 0, chunk);
         var initial = queue.removeFirstTask();
         coordinator.completeInitial(initial, 2);
         queue.completeTask(initial);
@@ -344,7 +472,7 @@ class TaskFailureRecoveryTest {
         set(manager, "initialLighting", coordinator);
         assertTrue(manager.hasFailedLightWorkNear(1, 1));
         assertFalse(manager.hasFailedLightWorkNear(2, 0));
-        coordinator.queue(0, 0, chunk, new Boolean[16]);
+        coordinator.queue(0, 0, chunk);
         assertFalse(coordinator.hasFailed(0));
         var next = queue.removeFirstTask();
         coordinator.fail(next, new IllegalStateException("Another failure"));
@@ -367,7 +495,7 @@ class TaskFailureRecoveryTest {
         var queue = sky ? skyQueue : blockQueue;
         var other = sky ? blockQueue : skyQueue;
         var coordinator = new InitialLightCoordinator(loaded, skyQueue, blockQueue);
-        var completion = coordinator.queue(0, 0, chunk, new Boolean[16]);
+        var completion = coordinator.queue(0, 0, chunk);
         var initial = queue.removeFirstTask();
         coordinator.completeInitial(initial, sky ? 1 : 2);
         queue.completeTask(initial);

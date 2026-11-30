@@ -71,6 +71,10 @@ public final class FaceOcclusion {
         return HAS_SIDED_TRANSPARENCY.contains(block);
     }
 
+    static int directionalOpacity(final FaceLightOcclusion block, final IBlockState state, final int face) {
+        return Math.max(0, Math.min(15, block.getDirectionalLightOpacity(state, AXIS_TO_FACING[face])));
+    }
+
     /** Automatic geometry only; explicit directional API implementations take precedence. */
     @SuppressWarnings("deprecation")
     public static boolean usesAutomaticFaces(final IBlockState state) {
@@ -107,9 +111,8 @@ public final class FaceOcclusion {
      */
     public static int resolveScalarAbsorption(final IBlockState state, final int dirOrdinal) {
         final Block block = state.getBlock();
-        if (block instanceof FaceLightOcclusion) {
-            final int v = ((FaceLightOcclusion) block).getDirectionalLightOpacity(state, AXIS_TO_FACING[dirOrdinal]);
-            return Math.max(1, v);
+        if (block instanceof FaceLightOcclusion directional) {
+            return Math.max(1, directionalOpacity(directional, state, dirOrdinal));
         }
         @SuppressWarnings("deprecation")
         final int opacity = state.getLightOpacity();

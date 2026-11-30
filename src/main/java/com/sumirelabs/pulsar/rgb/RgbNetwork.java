@@ -76,14 +76,21 @@ public final class RgbNetwork {
                 CLIENTS.removeIf(p -> p.connection == null || !p.connection.netManager.isChannelOpen()
                     || p != player && p.connection.netManager == player.connection.netManager);
                 CLIENTS.add(player);
-                WorldServer world = player.getServerWorld();
-                int radius = world.getMinecraftServer().getPlayerList().getViewDistance();
-                INITIAL.request(player, world, player.getPosition().getX() >> 4, player.getPosition().getZ() >> 4,
-                    radius);
+                requestInitial(player);
             });
             return null;
         }
 
+    }
+    public static void canonicalHello(EntityPlayerMP player) {
+        if (CanonicalLightNetwork.supported(player))
+            requestInitial(player);
+    }
+    private static void requestInitial(EntityPlayerMP player) {
+        WorldServer world = player.getServerWorld();
+        int radius = world.getMinecraftServer().getPlayerList().getViewDistance();
+        var pos = player.getPosition();
+        INITIAL.request(player, world, pos.getX() >> 4, pos.getZ() >> 4, radius);
     }
     @SubscribeEvent
     public void initialSyncTick(TickEvent.ServerTickEvent event) {
@@ -95,17 +102,27 @@ public final class RgbNetwork {
     }
     private static boolean sendInitial(EntityPlayerMP player, WorldServer world, int x, int z) {
         var entry = world.getPlayerChunkMap().getEntry(x, z);
-        if (entry == null || !entry.getWatchingPlayers().contains(player))
+        if (entry == null || !entry.isSentToPlayers() || !entry.containsPlayer(player))
             return true;
         WorldLightManager manager = ((PulsarWorld) world).pulsar$getLightManager();
         Chunk chunk = entry.getChunk();
         if (chunk == null || manager == null || manager.getLoadedChunk(x, z) != chunk
             || manager.isPendingChunkWatch(entry, player))
             return true;
-        if (!readyForRgbUpdate(manager, chunk))
+        if (!manager.canSendPublishedChunkLight(x, z))
             return false;
-        send(player, chunk);
+        // A complete RGB snapshot also carries the server's gameplay brightness.
+        // SCALAR clients and chunks still missing a color plane use section packets.
+        if (CanonicalLightNetwork.supported(player) && (!supported(player) || !hasColorSnapshots(chunk)))
+            sendCanonical(player, chunk);
+        else
+            send(player, chunk);
         return true;
+    }
+    private static boolean hasColorSnapshots(Chunk chunk) {
+        RgbChunk rgb = (RgbChunk) chunk;
+        return rgb.pulsar$getRgbSnapshot() != null
+            && (!chunk.getWorld().provider.hasSkyLight() || rgb.pulsar$getRgbSkySnapshot() != null);
     }
     private static boolean readyForRgbUpdate(WorldLightManager manager, Chunk chunk) {
         return ((PulsarChunk) chunk).pulsar$isLightReady() && !manager.hasFailedLightWorkNear(chunk.x, chunk.z);
@@ -124,30 +141,6 @@ public final class RgbNetwork {
         if (sky != null)
             CHANNEL.sendTo(new RgbPacket(chunk.getWorld().provider.getDimension(), chunk.x, chunk.z, sky, true),
                 player);
-    }
-    public static void canonicalHello(EntityPlayerMP player) {
-        if (!CanonicalLightNetwork.supported(player))
-            return;
-        WorldServer world = player.getServerWorld();
-        WorldLightManager manager = ((PulsarWorld) world).pulsar$getLightManager();
-        if (manager == null)
-            return;
-        int radius = world.getMinecraftServer().getPlayerList().getViewDistance();
-        int cx = player.getPosition().getX() >> 4, cz = player.getPosition().getZ() >> 4;
-        for (int x = cx - radius; x <= cx + radius; x++)
-            for (int z = cz - radius; z <= cz + radius; z++) {
-                var entry = world.getPlayerChunkMap().getEntry(x, z);
-                if (entry == null || !entry.getWatchingPlayers().contains(player)
-                    || manager.isPendingChunkWatch(entry, player))
-                    continue;
-                Chunk chunk = entry.getChunk();
-                if (chunk == null)
-                    continue;
-                if (manager.canSendUpdatedChunkLight(x, z))
-                    sendCanonical(player, chunk);
-                else
-                    changed(chunk);
-            }
     }
     private static void sendCanonical(EntityPlayerMP player, Chunk chunk) {
         if (player.connection == null || player.world != chunk.getWorld()
@@ -209,7 +202,7 @@ public final class RgbNetwork {
             if (!dirty.remove(entry.getKey(), entry.getValue()))
                 continue;
             var watchers = world.getPlayerChunkMap().getEntry(chunk.x, chunk.z);
-            if (watchers != null && watchers.getChunk() == chunk)
+            if (watchers != null && watchers.isSentToPlayers() && watchers.getChunk() == chunk)
                 for (EntityPlayerMP player : watchers.getWatchingPlayers())
                     if (!manager.isPendingChunkWatch(watchers, player) && player.connection != null
                         && player.connection.netManager.isChannelOpen()) {

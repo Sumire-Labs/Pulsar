@@ -27,7 +27,7 @@ class ReferenceLightSolverTest {
         }
         String output = new String(Files.readAllBytes(log), java.nio.charset.StandardCharsets.UTF_8);
         assertEquals(0, child.exitValue(), output);
-        assertTrue(output.contains("REFERENCE_LIGHT_PASS comparisons=360 cellsPerComparison=16384"), output);
+        assertTrue(output.contains("REFERENCE_LIGHT_PASS comparisons=440 cellsPerComparison=16384"), output);
         output.lines().filter(s -> s.startsWith("REFERENCE_LIGHT_PASS")).forEach(System.out::println);
     }
 

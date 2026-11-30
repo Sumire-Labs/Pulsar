@@ -47,6 +47,10 @@ final class InitialLightCompletionState {
         return this.edgeCompletedLanes == this.requiredLanes ? Result.COMPLETE : Result.WAITING;
     }
 
+    synchronized boolean hasCompletedEdges(final int lane) {
+        return (this.edgeCompletedLanes & lane) != 0;
+    }
+
     private boolean accepts(final long taskGeneration, final int lane) {
         if (lane != SKY && lane != BLOCK) {
             throw new IllegalArgumentException("Invalid initial-light lane: " + lane);

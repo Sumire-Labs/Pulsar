@@ -59,7 +59,8 @@ public final class LightDataSerializer {
     // (UNINIT-as-15 sync, missing extrude, decrease re-seed/continuation
     // fixes) — old data relights once on load.
     // v15: rebuild light that crossed sealed opposite-half slab boundaries.
-    public static final int LIGHT_VERSION = 15;
+    // v16: rebuild directional block and sky light computed with all outgoing faces closed.
+    public static final int LIGHT_VERSION = 16;
 
     private static final String TAG_ROOT = "PulsarLight";
     private static final String TAG_VERSION = "version";
