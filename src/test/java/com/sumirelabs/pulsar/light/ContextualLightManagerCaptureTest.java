@@ -556,6 +556,25 @@ class ContextualLightManagerCaptureTest {
     }
 
     @Test
+    void offThreadVerticalRangeStillDiscoversTheFirstContextualSource() throws Exception {
+        var manager = new ContextualLightManager(null, WorldHeightContext.VANILLA);
+        var chunk = new TestChunk(-1, 0);
+        var section = chunk.getBlockStorageArray()[4] = new ExtendedBlockStorage(64, true);
+        manager.load(chunk);
+        var block = new TileLightBlock();
+        block.emission = 10;
+        section.set(6, 1, 7, block.getDefaultState());
+
+        java.util.concurrent.CompletableFuture.runAsync(() -> manager.requestVerticalRange(-10, 7, 65, 65))
+            .get(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(manager.hasPending(-1, 0));
+        manager.flushSamples((x, y, z, lanes) -> {
+        });
+        assertEquals(10, LightInfo.emission(manager.read(LightInfo.of(block.getDefaultState()),
+            block.getDefaultState(), -10, 65, 7)));
+    }
+
+    @Test
     void verticalRangeInvalidatesSourcesAcrossNegativeChunkBoundaries() {
         final var block = new ContextBlock();
         final var manager = new ContextualLightManager(null, WorldHeightContext.VANILLA);

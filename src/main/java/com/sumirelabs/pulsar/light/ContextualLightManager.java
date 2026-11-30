@@ -360,6 +360,9 @@ public final class ContextualLightManager {
             }
             return;
         }
+        // Owner-thread column invalidation only revisits published samples.
+        if (!this.hasContextualSources)
+            return;
         this.requestStoredColumn(x, z,
             minY > this.height.getMinBlockY() ? minY - 1 : minY,
             maxY < this.height.getMaxBlockY() ? maxY + 1 : maxY);
