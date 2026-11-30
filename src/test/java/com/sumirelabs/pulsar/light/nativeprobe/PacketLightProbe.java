@@ -19,7 +19,6 @@ import com.sumirelabs.pulsar.light.engine.PulsarEngine;
 import com.sumirelabs.pulsar.light.engine.ScalarBlockEngine;
 import com.sumirelabs.pulsar.light.engine.ScalarSkyEngine;
 import com.sumirelabs.pulsar.proxy.IProxy;
-import com.sumirelabs.pulsar.rgb.CanonicalLightNetwork;
 import com.sumirelabs.pulsar.rgb.RgbNetwork;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
 import com.sumirelabs.pulsar.world.PulsarWorld;
@@ -44,7 +43,6 @@ import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import net.minecraft.world.storage.WorldInfo;
 import net.minecraftforge.fml.common.Loader;
-import net.minecraftforge.fml.common.gameevent.TickEvent;
 
 public final class PacketLightProbe {
 
@@ -221,16 +219,16 @@ public final class PacketLightProbe {
 
     }
 
-    @SuppressWarnings("unchecked")
     private static void verifyCanonicalInitialSync() throws Exception {
         ClientWorld server = world(false, ClientWorld.class);
-        ClientWorld client = world(false, ClientWorld.class);
+        var client = world(false, CanonicalHandshake.ScalarWorld.class);
         setField(client, World.class, "isRemote", true);
         var minecraft = allocate(DedicatedServer.class);
         var players = allocate(DedicatedPlayerList.class);
         setField(players, PlayerList.class, "viewDistance", 3);
         minecraft.setPlayerList(players);
         setField(server, WorldServer.class, "server", minecraft);
+        setField(minecraft, net.minecraft.server.MinecraftServer.class, "serverThread", Thread.currentThread());
         var watchers = allocate(WatchedEntries.class);
         server.watchers = watchers;
         var player = allocate(EntityPlayerMP.class);
@@ -248,13 +246,11 @@ public final class PacketLightProbe {
 
         };
         setField(connection, NetHandlerPlayServer.class, "netManager", link);
-        var capabilities = CanonicalLightNetwork.class.getDeclaredField("CLIENTS");
-        capabilities.setAccessible(true);
-        var negotiated = (Set<NetworkManager>) capabilities.get(null);
         var originalProxy = Pulsar.proxy;
         server.manager = manualBlockManager(server);
         client.manager = new WorldLightManager(client, false, true);
-        try {
+        try (var handshake = new CanonicalHandshake(client, player)) {
+            Pulsar.proxy = handshake.proxy;
             Chunk source = new Chunk(server, 0, 0);
             server.manager.registerChunk(source);
             var stored = (PulsarChunk) source;
@@ -267,23 +263,20 @@ public final class PacketLightProbe {
             setEntryField(watchers.entry, "players", List.of(player));
             setEntryField(watchers.entry, "sentToPlayers", true);
             watchers.visits = new ArrayList<>();
-            var network = new RgbNetwork();
-            var tick = new TickEvent.ServerTickEvent(TickEvent.Phase.END);
             RgbNetwork.canonicalHello(player);
-            network.initialSyncTick(tick);
+            handshake.serverTick();
             if (!watchers.visits.isEmpty() || !connection.packets.isEmpty())
                 throw new AssertionError("An unnegotiated SCALAR client started a canonical sync");
 
-            negotiated.add(link);
             server.manager.queueSampledBlockChange(1, 8, 1);
             if (server.manager.canSendUpdatedChunkLight(0, 0))
                 throw new AssertionError("Ordinary updates must keep the bulk-block packet gate closed");
-            RgbNetwork.canonicalHello(player);
+            handshake.negotiate();
             if (!watchers.visits.isEmpty() || !connection.packets.isEmpty())
                 throw new AssertionError("Canonical hello did synchronous view-distance work");
             for (int i = 0; i < 50; i++) {
                 int visits = watchers.visits.size(), packets = connection.packets.size();
-                network.initialSyncTick(tick);
+                handshake.serverTick();
                 if (watchers.visits.size() - visits > 32 || connection.packets.size() - packets > 64)
                     throw new AssertionError("Canonical initial sync exceeded its tick budget");
             }
@@ -295,15 +288,8 @@ public final class PacketLightProbe {
                 || connection.packets.size() != 2)
                 throw new AssertionError("Initial sync missed or repeated part of the view or its single watch");
 
-            Pulsar.proxy = new IProxy() {
-
-                @Override
-                public boolean authoritativeClientLight(World world) {
-                    return world == client;
-                }
-
-            };
             Chunk target = new Chunk(client, 0, 0);
+            client.manager.registerChunk(target);
             var section = new ExtendedBlockStorage(64, false);
             target.getBlockStorageArray()[4] = section;
             section.getBlockLight().set(8, 0, 8, 3);
@@ -311,7 +297,7 @@ public final class PacketLightProbe {
             for (SPacketChunkData packet : connection.packets) {
                 if (packet.isFullChunk())
                     throw new AssertionError("Canonical correction reset the client's chunk lifecycle");
-                receive(target, packet);
+                handshake.receive(packet);
             }
             drain(client.manager);
             assertLight(target, 8, 64, 8, 12);
@@ -319,18 +305,17 @@ public final class PacketLightProbe {
             server.manager.queueChunkLoadInit(0, 0, source, PulsarEngine.getEmptySectionsForChunk(source));
             RgbNetwork.canonicalHello(player);
             for (int i = 0; i < 50; i++)
-                network.initialSyncTick(tick);
+                handshake.serverTick();
             if (connection.packets.size() != 2)
                 throw new AssertionError("Canonical initial sync skipped restored edge publication");
             drain(server.manager);
             server.manager.queueSampledBlockChange(1, 8, 1);
-            network.initialSyncTick(tick);
+            handshake.serverTick();
             if (connection.packets.size() != 4)
                 throw new AssertionError("Canonical sync remained blocked by a later ordinary edit");
             System.out.println("CANONICAL_INITIAL_SYNC_PASS coordinates=" + expected.size() + " packets=2");
         } finally {
             Pulsar.proxy = originalProxy;
-            negotiated.remove(link);
             client.pulsar$shutdown();
             server.pulsar$shutdown();
         }
@@ -464,7 +449,7 @@ public final class PacketLightProbe {
         setField(target, PlayerChunkMapEntry.class, name, value);
     }
 
-    private static void setField(Object target, Class<?> type, String name, Object value) throws Exception {
+    static void setField(Object target, Class<?> type, String name, Object value) throws Exception {
         var field = type.getDeclaredField(name);
         field.setAccessible(true);
         field.set(target, value);
@@ -604,7 +589,7 @@ public final class PacketLightProbe {
         return world;
     }
 
-    private static <T> T allocate(Class<T> type) throws Exception {
+    static <T> T allocate(Class<T> type) throws Exception {
         var unsafe = Class.forName("sun.misc.Unsafe");
         var singleton = unsafe.getDeclaredField("theUnsafe");
         singleton.setAccessible(true);

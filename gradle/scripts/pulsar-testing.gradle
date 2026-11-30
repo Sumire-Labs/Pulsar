@@ -57,6 +57,7 @@ test {
     }).builtBy(originalClasspath, prepareCompatTestMods)
     inputs.files(configurations.fbpFancierTestMods, configurations.fbpFanciestTestMods,
             configurations.fbpLegacyTestMods).withPropertyName('fbpReleaseRenderers')
+    inputs.files(configurations.depthsTestMod).withPropertyName('depthsUpdateA12')
     // Switching the optional renderer must invalidate the previous test result.
     inputs.property('celeritasTestClasspath', project.findProperty('celeritasTestClasspath') ?: '')
     inputs.property('pulsarGpuTests', project.findProperty('pulsarGpuTests') ?: 'false')
@@ -64,6 +65,7 @@ test {
     inputs.property('pulsarMemoryBenchmark', project.findProperty('pulsarMemoryBenchmark') ?: 'false')
     // Capture file collections during configuration; avoid Project access in task actions.
     def nativePaths = [
+        depths : files(configurations.depthsTestMod),
         classic: files(configurations.classicTestMods),
         fancier: files(configurations.fbpFancierTestMods),
         fanciest: files(configurations.fbpFanciestTestMods),
@@ -77,16 +79,23 @@ test {
     if (probeFlags.gpu.toBoolean()) nativePaths.gpu = files(configurations.gpuTestRuntime)
     if (project.hasProperty('celeritasTestClasspath')) nativePaths.celeritas = files(configurations.rendererTestMods)
     doFirst {
-        systemProperty 'pulsar.test.classpath', classpath.asPath
-        systemProperty 'pulsar.test.classicClasspath', nativePaths.classic.asPath
-        systemProperty 'pulsar.test.fbp.fancier', nativePaths.fancier.asPath
-        systemProperty 'pulsar.test.fbp.fanciest', nativePaths.fanciest.asPath
-        systemProperty 'pulsar.test.fbp.legacy', nativePaths.legacy.asPath
+        // Gradle already shortens the worker's own -cp. Duplicating its contents in
+        // a JVM property can exceed Windows' process command-line limit on its own.
+        def paths = new Properties()
+        paths.setProperty('classpath', classpath.asPath)
+        paths.setProperty('classicClasspath', nativePaths.classic.asPath)
+        paths.setProperty('fbp.fancier', nativePaths.fancier.asPath)
+        paths.setProperty('fbp.fanciest', nativePaths.fanciest.asPath)
+        paths.setProperty('fbp.legacy', nativePaths.legacy.asPath)
+        paths.setProperty('gpuClasspath', nativePaths.gpu?.asPath ?: '')
+        paths.setProperty('celeritasClasspath', nativePaths.celeritas?.asPath ?: '')
+        def pathFile = new File(temporaryDir, 'probe-classpaths.properties')
+        pathFile.withWriter('UTF-8') { writer -> paths.store(writer, null) }
+        systemProperty 'pulsar.test.classpathsFile', pathFile.absolutePath
+        systemProperty 'pulsar.test.depthsA12', nativePaths.depths.singleFile.absolutePath
         systemProperty 'pulsar.test.gpu', probeFlags.gpu
         systemProperty 'pulsar.test.emptySectionBenchmark', probeFlags.empty
         systemProperty 'pulsar.test.memoryBenchmark', probeFlags.memory
-        if (nativePaths.gpu != null) systemProperty 'pulsar.test.gpuClasspath', nativePaths.gpu.asPath
-        if (nativePaths.celeritas != null) systemProperty 'pulsar.test.celeritasClasspath', nativePaths.celeritas.asPath
     }
     useJUnitPlatform()
     javaLauncher.set(javaToolchains.launcherFor {

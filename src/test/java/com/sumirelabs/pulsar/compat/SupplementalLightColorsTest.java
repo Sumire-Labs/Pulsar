@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.sumirelabs.pulsar.api.ColoredLightSource;
@@ -28,6 +29,7 @@ import net.minecraft.util.IStringSerializable;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@DisplayName("Supplemental palette mappings with synthetic mod states")
 class SupplementalLightColorsTest {
 
     @BeforeAll
@@ -64,7 +66,7 @@ class SupplementalLightColorsTest {
     }
 
     @Test
-    void variableLampKeepsEveryNativeBrightnessAndStaysOffAtZeroInEitherPolicy() {
+    void variableLampTablePreservesEveryFixtureBrightnessInEitherPolicy() {
         Block lamp = new VariableLamp();
         var registered = colors(Map.of("charm:variable_redstone_lamp", lamp));
         assertEquals(16, registered.size());

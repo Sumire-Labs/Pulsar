@@ -1209,26 +1209,6 @@ public final class WorldLightManager {
         }
     }
 
-    /**
-     * True while queued work could still change this chunk's light values
-     * (pending initial light, block/section changes, or an unfinished
-     * propagation/edge completion latch). Ordinary edge-check-only tasks do
-     * not count. Used to decide whether the current SWMR data is safe to
-     * persist as valid.
-     */
-    public boolean hasPendingLightWork(final int cx, final int cz) {
-        if (this.contextualLight.hasPending(cx, cz))
-            return true;
-        if (this.rgbContextualLight != null && this.rgbContextualLight.hasPending(cx, cz))
-            return true;
-        final long key = CoordinateUtils.getChunkKey(cx, cz);
-        if (this.initialLighting.hasPending(key)) {
-            return true;
-        }
-        return (this.skyQueue != null && this.skyQueue.hasPendingLightWork(key))
-            || (this.blockQueue != null && this.blockQueue.hasPendingLightWork(key));
-    }
-
     /** Any 3x3 light or contextual task can still publish data into this chunk. */
     public boolean hasPendingLightWorkNear(final int cx, final int cz) {
         for (int dz = -1; dz <= 1; ++dz) {

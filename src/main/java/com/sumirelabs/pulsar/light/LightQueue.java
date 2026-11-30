@@ -86,15 +86,6 @@ public final class LightQueue {
         this.densePositions = densePositions;
     }
 
-    private static boolean changesLightValues(final ChunkTasks tasks) {
-        if (tasks == null) {
-            return false;
-        }
-        return tasks.initialLightChunk != null
-            || tasks.changedSectionSet != null
-            || (tasks.changedPositions != null && !tasks.changedPositions.isEmpty());
-    }
-
     void setStats(final LightStats stats) {
         this.stats = stats;
     }
@@ -541,17 +532,6 @@ public final class LightQueue {
 
     public synchronized int size() {
         return this.tasksByChunk.size();
-    }
-
-    /**
-     * True when this queue still holds work that can change the chunk's light
-     * VALUES: initial light, block changes or section changes. Edge-check-only
-     * tasks are excluded — they refine seams but a save taken before them is
-     * not wrong enough to warrant a full relight.
-     */
-    public synchronized boolean hasPendingLightWork(final long key) {
-        return changesLightValues(this.tasksByChunk.get(key))
-            || changesLightValues(this.inFlightTasks.get(key));
     }
 
     /**

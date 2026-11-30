@@ -40,6 +40,7 @@ public final class MultipartLightProbe {
         Chunk chunk;
         Thread owner;
         int reads;
+        Runnable duringLightLookup;
         com.sumirelabs.pulsar.light.engine.MultipartPropagation propagation;
         ProbeWorld() {
             super(null, null, null, 0, null);
@@ -72,6 +73,11 @@ public final class MultipartLightProbe {
             manager.shutdown();
         }
         public Chunk pulsar$getAnyChunkImmediately(int x, int z) {
+            if (duringLightLookup != null) {
+                Runnable callback = duringLightLookup;
+                duringLightLookup = null;
+                callback.run();
+            }
             return manager.getLoadedChunk(x, z);
         }
         public boolean pulsar$hasChunkPendingLight(int x, int z) {
@@ -269,7 +275,7 @@ public final class MultipartLightProbe {
         }
         check(before == world.reads, "Worker read TileEntity");
     }
-    private static LightQueue queue(WorldLightManager manager, String name) throws Exception {
+    static LightQueue queue(WorldLightManager manager, String name) throws Exception {
         var field = WorldLightManager.class.getDeclaredField(name);
         field.setAccessible(true);
         return (LightQueue) field.get(manager);

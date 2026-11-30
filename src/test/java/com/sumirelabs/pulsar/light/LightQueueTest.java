@@ -175,14 +175,12 @@ class LightQueueTest {
         assertNotNull(completion);
         assertTrue(queue.hasWork());
         assertTrue(queue.hasPendingWork(2, -3));
-        assertTrue(queue.hasPendingLightWork(key));
         assertSame(completion, queue.getPendingWorkFuture(key));
         assertFalse(completion.isDone());
 
         queue.completeTask(task);
 
         assertFalse(queue.hasPendingWork(2, -3));
-        assertFalse(queue.hasPendingLightWork(key));
         assertFalse(queue.hasWork());
         assertTrue(completion.isDone());
     }
@@ -201,30 +199,36 @@ class LightQueueTest {
 
         assertNotNull(firstCompletion);
         assertNotNull(secondCompletion);
-        assertTrue(queue.hasPendingLightWork(key));
+        assertTrue(queue.hasPendingWork(0, 0));
         assertNotSame(firstCompletion, secondCompletion);
         assertSame(secondCompletion, queue.getPendingWorkFuture(key));
 
         final ChunkTasks second = queue.removeFirstBlockChangeTask();
         assertNotNull(second);
         queue.completeTask(second);
-        assertFalse(queue.hasPendingLightWork(key));
+        assertFalse(queue.hasPendingWork(0, 0));
     }
 
     @Test
-    void edgeOnlyTaskIsInFlightButDoesNotInvalidateSavedLight() {
+    void edgeOnlyTaskRemainsPendingFromEnqueueThroughCompletion() {
         final LightQueue queue = new LightQueue(WorldHeightContext.VANILLA);
         final long key = CoordinateUtils.getChunkKey(4, 5);
         queue.queueEdgeCheck(4, 5, 0, true);
+        final Future<Void> pending = queue.getPendingWorkFuture(key);
+        assertNotNull(pending);
+        assertFalse(pending.isDone());
 
         final ChunkTasks task = queue.removeFirstTask();
 
         assertNotNull(task);
         assertTrue(queue.hasPendingWork(4, 5));
-        assertFalse(queue.hasPendingLightWork(key));
+        assertSame(pending, queue.getPendingWorkFuture(key));
+        assertFalse(pending.isDone());
 
         queue.completeTask(task);
         assertFalse(queue.hasPendingWork(4, 5));
+        assertNull(queue.getPendingWorkFuture(key));
+        assertTrue(pending.isDone());
     }
 
     @Test

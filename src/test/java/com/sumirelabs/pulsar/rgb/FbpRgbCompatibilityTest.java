@@ -19,6 +19,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.sumirelabs.pulsar.test.ProbeJvm;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Real release renderers emit differently lit particles into one deferred buffer. No GL or display required. */
@@ -29,7 +31,7 @@ class FbpRgbCompatibilityTest {
     @ParameterizedTest
     @ValueSource(strings = {"legacy", "fancier", "fanciest"})
     void realCubeBuffersKeepPerParticleColorsAndFullbright(String variant) throws Exception {
-        String classpath = System.getProperty("pulsar.test.fbp." + variant);
+        String classpath = ProbeJvm.classpath("fbp." + variant);
         assertNotNull(classpath);
         List<String> extra = new ArrayList<>();
         extra.add(classpath);
@@ -83,9 +85,9 @@ class FbpRgbCompatibilityTest {
             }
         }
         Path log = home.resolve("probe.log");
-        String classpath = config + File.pathSeparator + System.getProperty("pulsar.test.classpath")
+        String classpath = config + File.pathSeparator + ProbeJvm.classpath("classpath")
             + (extra.isEmpty() ? "" : File.pathSeparator + extra);
-        Process child = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+        Process child = ProbeJvm.builder(log.getParent(),
             "-Dfoundation.loadsall=true", "-Dpulsar.fbpProbe=true", "-Dpulsar.fbp.variant=" + variant,
             "-Dpulsar.fbp.mode=" + mode, "-Dpulsar.fbp.root=" + directory,
             "-Djdk.net.unixdomain.tmpdir=" + directory.toAbsolutePath(), "-cp", classpath,

@@ -58,7 +58,7 @@ final class LightSaveProbe {
     }
 
     private static void verifyRestoredBoundary(MultipartLightProbe.ProbeWorld world, LightDataSerializer serializer,
-        boolean rgb) {
+        boolean rgb) throws Exception {
         var receiver = new Chunk(world, 5, 4);
         var light = (PulsarChunk) receiver;
         light.pulsar$setLightReady(true);
@@ -100,8 +100,36 @@ final class LightSaveProbe {
         if (rgb)
             check(((RgbChunk) restored).pulsar$getRgbSnapshot().get(80, 64, 72) == 0,
                 "Stale blue-only light survived the boundary check");
+        verifySaveDuringEdge(world, serializer, restored, restored, saved, false);
+        verifySaveDuringEdge(world, serializer, restored, neighbor, saved, false);
+        verifySaveDuringEdge(world, serializer, restored, world.chunk, saved, true);
         world.manager.unregisterChunk(4, 4);
         world.manager.unregisterChunk(5, 4);
+    }
+
+    private static void verifySaveDuringEdge(MultipartLightProbe.ProbeWorld world, LightDataSerializer serializer,
+        Chunk target, Chunk edgeOwner, NBTTagCompound previousSave, boolean canSave) throws Exception {
+        LightQueue queue = MultipartLightProbe.queue(world.manager, "blockQueue");
+        queue.queueEdgeCheck(edgeOwner.x, edgeOwner.z, 4, false);
+        var completion = queue.getPendingWorkFuture(
+            com.sumirelabs.pulsar.util.CoordinateUtils.getChunkKey(edgeOwner.x, edgeOwner.z));
+        check(completion != null, "Expected an ordinary block-edge batch");
+
+        var queued = previousSave.copy();
+        serializer.onChunkSave(new ChunkDataEvent.Save(target, queued));
+        check(queued.hasKey("PulsarLight") == canSave, "Wrong saved tag while an edge is queued");
+
+        var inFlight = previousSave.copy();
+        world.duringLightLookup = () -> serializer.onChunkSave(new ChunkDataEvent.Save(target, inFlight));
+        for (int tick = 0; tick < 20 && !completion.isDone(); ++tick)
+            world.manager.processClientRenderUpdates();
+        check(world.duringLightLookup == null, "The running engine did not reach its chunk lookup");
+        completion.get(1, java.util.concurrent.TimeUnit.SECONDS);
+        check(inFlight.hasKey("PulsarLight") == canSave, "Wrong saved tag while an edge is running");
+
+        var settled = new NBTTagCompound();
+        serializer.onChunkSave(new ChunkDataEvent.Save(target, settled));
+        check(settled.hasKey("PulsarLight"), "Settled light was not saved after an ordinary edge completed");
     }
 
     private static void check(boolean ok, String message) {

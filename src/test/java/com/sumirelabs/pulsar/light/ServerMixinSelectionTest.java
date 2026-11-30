@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ServerMixinSelectionTest {
 
     @Test
-    void integratedServerReceivesTheSamePacketAndTickHooksAsDedicatedServer() throws Exception {
+    void commonMixinListIncludesServerPacketTickAndPaletteHooks() throws Exception {
         try (var stream = getClass().getResourceAsStream("/pulsar.mixin.json")) {
             assertNotNull(stream);
             var config = new JsonParser().parse(new InputStreamReader(stream, StandardCharsets.UTF_8))

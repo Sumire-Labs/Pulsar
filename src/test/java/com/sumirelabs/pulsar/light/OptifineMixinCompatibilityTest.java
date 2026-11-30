@@ -14,6 +14,8 @@ import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.sumirelabs.pulsar.test.ProbeJvm;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class OptifineMixinCompatibilityTest {
@@ -47,15 +49,15 @@ class OptifineMixinCompatibilityTest {
                     }
                 }
                 Path log = home.resolve("probe.log");
-                var command = List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                var command = List.of(
                     "-Dfoundation.loadsall=true", "-Dissue26.probe=true", "-Dissue26.replacedRenderer=" + replaced,
                     "-Dissue26.mode=" + mode,
                     "-Djdk.net.unixdomain.tmpdir=" + directory.toAbsolutePath(), "-cp",
-                    config + System.getProperty("path.separator") + System.getProperty("pulsar.test.classpath"),
+                    config + System.getProperty("path.separator") + ProbeJvm.classpath("classpath"),
                     "top.outlands.foundation.boot.Foundation", "--gameDir", home.toString(),
                     "--tweakClass", "com.sumirelabs.pulsar.light.nativeprobe.CornerLightTweaker",
                     "--tweakClass", "org.spongepowered.asm.launch.MixinTweaker");
-                Process child = new ProcessBuilder(command).directory(home.toFile())
+                Process child = ProbeJvm.builder(log.getParent(), command).directory(home.toFile())
                     .redirectErrorStream(true).redirectOutput(log.toFile()).start();
                 if (!child.waitFor(60, TimeUnit.SECONDS)) {
                     child.destroyForcibly();

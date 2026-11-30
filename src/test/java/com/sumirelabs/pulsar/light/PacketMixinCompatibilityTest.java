@@ -14,6 +14,8 @@ import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.sumirelabs.pulsar.test.ProbeJvm;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class PacketMixinCompatibilityTest {
@@ -38,16 +40,17 @@ class PacketMixinCompatibilityTest {
             boolean sponge = mode.startsWith("sponge-");
             boolean overwritten = mode.equals("overwritten-update");
             Path log = directory.resolve(mode + ".log");
-            var command = List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+            var command = List.of(
                 "-Dfoundation.loadsall=true", "-Dissue24.packet=true", "-Dissue24.sponge=" + sponge,
                 "-Dissue24.spongeFirst=" + mode.equals("sponge-first"),
                 "-Dpulsar.overwrittenChunkUpdate=" + overwritten,
                 "-Djdk.net.unixdomain.tmpdir=" + directory.toAbsolutePath(), "-cp",
-                config + System.getProperty("path.separator") + System.getProperty("pulsar.test.classpath"),
+                config + System.getProperty("path.separator") + ProbeJvm.classpath("classpath"),
                 "top.outlands.foundation.boot.Foundation", "--gameDir", directory.toString(),
                 "--tweakClass", "com.sumirelabs.pulsar.light.nativeprobe.CornerLightTweaker",
                 "--tweakClass", "org.spongepowered.asm.launch.MixinTweaker");
-            Process child = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true)
+            Process child = ProbeJvm.builder(log.getParent(), command).directory(directory.toFile())
+                .redirectErrorStream(true)
                 .redirectOutput(log.toFile()).start();
             if (!child.waitFor(60, TimeUnit.SECONDS)) {
                 child.destroyForcibly();
@@ -57,6 +60,10 @@ class PacketMixinCompatibilityTest {
             assertEquals(0, child.exitValue(), mode + "\n" + output);
             assertTrue(output.contains("PACKET_LIGHT_PASS cases=12 sponge=" + sponge), output);
             assertTrue(output.contains("PACKET_SCALAR_SEAMS_PASS cases=2"), output);
+            if (mode.equals("vanilla")) {
+                assertTrue(output.contains("CANONICAL_HANDSHAKE_PASS"), output);
+                assertTrue(output.contains("CANONICAL_INITIAL_SYNC_PASS coordinates=49 packets=2"), output);
+            }
             if (overwritten)
                 assertTrue(output.contains("OVERWRITTEN_CHUNK_UPDATE_PASS"), output);
             assertFalse(output.contains("@Redirect conflict"), output);

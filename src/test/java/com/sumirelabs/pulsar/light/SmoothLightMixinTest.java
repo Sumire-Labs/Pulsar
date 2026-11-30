@@ -15,6 +15,8 @@ import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.sumirelabs.pulsar.test.ProbeJvm;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Runs the actual transformed renderers in fresh JVMs; no display or game save is needed. */
@@ -36,7 +38,7 @@ class SmoothLightMixinTest {
         assertTrue(previous.contains("PARTIAL_SURFACES_PASS states=42"), previous);
         assertTrue(candidate.contains("PARTIAL_SURFACES_PASS states=42"), candidate);
         assertTrue(candidate.contains("leaks=0 insetLeaks=0 baseline=false"), candidate);
-        if (!System.getProperty("pulsar.test.celeritasClasspath", "").isEmpty()) {
+        if (!ProbeJvm.classpath("celeritasClasspath").isEmpty()) {
             assertTrue(baseline.contains("CELERITAS_MIXIN_PASS cases=76 baseline=true"), baseline);
             assertTrue(candidate.contains("CELERITAS_MIXIN_PASS cases=76 baseline=false"), candidate);
         }
@@ -56,7 +58,7 @@ class SmoothLightMixinTest {
         assertTrue(candidate.contains("STAIR_WALL_PASS rooms=16 legacy=false"), candidate);
         assertTrue(candidate.contains("CARPET_STAIR_PASS cases=4"), candidate);
         assertTrue(candidate.contains("SLAB_ROOF_PASS cases=" +
-            (System.getProperty("pulsar.test.celeritasClasspath", "").isEmpty() ? 12 : 18)), candidate);
+            (ProbeJvm.classpath("celeritasClasspath").isEmpty() ? 12 : 18)), candidate);
         candidate.lines().filter(line -> line.startsWith("STAIR_WALL") || line.startsWith("SLAB_ROOF"))
             .forEach(System.out::println);
     }
@@ -85,12 +87,10 @@ class SmoothLightMixinTest {
 
     private String run(Path config, boolean baseline, boolean previous, boolean wall, boolean wallLegacy)
         throws Exception {
-        String classpath = System.getProperty("pulsar.test.classpath");
-        assertNotNull(classpath, "Run through Gradle test so the child gets the complete runtime classpath");
-        String celeritas = System.getProperty("pulsar.test.celeritasClasspath", "");
+        String classpath = ProbeJvm.classpath("classpath");
+        String celeritas = ProbeJvm.classpath("celeritasClasspath");
         String separator = System.getProperty("path.separator");
         List<String> command = new ArrayList<>(List.of(
-            Path.of(System.getProperty("java.home"), "bin", "java").toString(),
             "-Dfoundation.loadsall=true", "-Dissue20.baseline=" + baseline,
             "-Dissue20.previous=" + previous,
             "-Dissue20.wall=" + wall, "-Dissue20.wallLegacy=" + wallLegacy,
@@ -105,7 +105,7 @@ class SmoothLightMixinTest {
         Path log = directory.resolve(wall
             ? (wallLegacy ? "wall-previous.log" : "wall-candidate.log")
             : previous ? "previous.log" : baseline ? "baseline.log" : "candidate.log");
-        Process process = new ProcessBuilder(command).directory(directory.toFile())
+        Process process = ProbeJvm.builder(log.getParent(), command).directory(directory.toFile())
             .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         if (!process.waitFor(60, TimeUnit.SECONDS)) {
             process.destroyForcibly();

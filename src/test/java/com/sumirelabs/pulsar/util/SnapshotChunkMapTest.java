@@ -6,8 +6,9 @@ package com.sumirelabs.pulsar.util;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 
@@ -51,54 +52,44 @@ class SnapshotChunkMapTest {
     }
 
     @Test
-    void concurrentPublicationAndRemovalPreserveNegativeAndPositiveChunkKeys() throws Exception {
+    void readersObserveRemovalAndReplacementAtTheSameNegativeAndPositiveCoordinates() throws Exception {
         final SnapshotChunkMap chunks = new SnapshotChunkMap();
-        final Chunk[] expected = new Chunk[2049];
-        for (int index = 0; index < expected.length; ++index) {
-            expected[index] = allocateChunk();
+        final Chunk[] original = new Chunk[2049];
+        final Chunk[] replacement = new Chunk[original.length];
+        for (int index = 0; index < original.length; ++index) {
+            original[index] = allocateChunk();
+            replacement[index] = allocateChunk();
+            chunks.put(key(index), original[index]);
         }
-        final AtomicBoolean writerDone = new AtomicBoolean();
-        final AtomicReference<Throwable> failure = new AtomicReference<>();
-        final Thread writer = new Thread(() -> {
-            try {
-                for (int coordinate = -1024; coordinate <= 1024; ++coordinate) {
-                    final long key = CoordinateUtils.getChunkKey(coordinate, coordinate);
-                    chunks.put(key, expected[coordinate + 1024]);
-                }
-            } catch (final Throwable t) {
-                failure.set(t);
-            } finally {
-                writerDone.set(true);
-            }
-        }, "snapshot-map-test-writer");
-        final Thread reader = new Thread(() -> {
-            try {
-                do {
-                    for (int coordinate = -1024; coordinate <= 1024; ++coordinate) {
-                        final long key = CoordinateUtils.getChunkKey(coordinate, coordinate);
-                        final Chunk value = chunks.get(key);
-                        if (value != null) {
-                            assertSame(expected[coordinate + 1024], value);
-                        }
+        final CyclicBarrier start = new CyclicBarrier(2);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            for (boolean removing : new boolean[]{true, false}) {
+                final var writer = executor.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    for (int index = 0; index < original.length; ++index) {
+                        if (removing)
+                            assertSame(original[index], chunks.remove(key(index)));
+                        else
+                            chunks.put(key(index), replacement[index]);
                     }
-                } while (!writerDone.get());
-            } catch (final Throwable t) {
-                failure.compareAndSet(null, t);
+                    return null;
+                });
+                start.await(5, TimeUnit.SECONDS);
+                for (int index = original.length - 1; index >= 0; --index) {
+                    Chunk seen = chunks.get(key(index));
+                    if (seen != null)
+                        assertSame(removing ? original[index] : replacement[index], seen);
+                }
+                writer.get(5, TimeUnit.SECONDS);
+                // Observe the detached state before scheduling re-registration at the same coordinates.
+                for (int index = 0; index < original.length; ++index)
+                    assertSame(removing ? null : replacement[index], chunks.get(key(index)));
             }
-        }, "snapshot-map-test-reader");
-
-        reader.start();
-        writer.start();
-        writer.join();
-        reader.join();
-
-        if (failure.get() != null) {
-            throw new AssertionError("Concurrent chunk publication failed", failure.get());
         }
-        for (int coordinate = -1024; coordinate <= 1024; ++coordinate) {
-            final long key = CoordinateUtils.getChunkKey(coordinate, coordinate);
-            assertSame(expected[coordinate + 1024], chunks.get(key));
-        }
+    }
+
+    private static long key(int index) {
+        return CoordinateUtils.getChunkKey(index - 1024, index - 1024);
     }
 
     private static Chunk allocateChunk() throws Exception {

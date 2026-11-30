@@ -6,10 +6,11 @@ import java.util.Locale;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.sumirelabs.pulsar.api.ColoredLightSource;
-import com.sumirelabs.pulsar.rgb.RgbDefaultPalette;
+import com.sumirelabs.pulsar.rgb.DyePaletteReference;
 import com.sumirelabs.pulsar.rgb.RgbLight;
 import com.sumirelabs.pulsar.rgb.RgbLightAccess;
 
@@ -28,6 +29,7 @@ import net.minecraft.world.IBlockAccess;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@DisplayName("Additional palette mappings with synthetic mod states")
 class AdditionalModLightColorsTest {
 
     @BeforeAll
@@ -62,7 +64,7 @@ class AdditionalModLightColorsTest {
 
     }
     @Test
-    void nativeOnOffAndEveryContextualLevelRemainAuthoritative() {
+    void lookupTablePreservesFixtureOnOffAndContextualLevels() {
         for (String id : new String[]{"simplylight:illuminant_block", "simplylight:illuminant_block_on",
             "mia:redstone_lantern", "xtones:lamp_flat", "iceandfire:dragonforge_fire_core",
             "actuallyadditions:block_grinder", "actuallyadditions:block_item_repairer",
@@ -123,12 +125,12 @@ class AdditionalModLightColorsTest {
 
     }
     @Test
-    void rainbowLampUsesItsNativeDyeStateAndRejectsUnrecognizedLayouts() {
+    void rainbowLampTableSelectsDyeStatesAndRejectsUnrecognizedLayouts() {
         Block lamp = new RainbowLamp().setLightLevel(1);
         var registered = colors(Map.of("randomthings:rainbowlamp", lamp));
         assertEquals(16, registered.size());
         for (EnumDyeColor dye : EnumDyeColor.values())
-            assertEquals(RgbDefaultPalette.glassTransmittance(dye),
+            assertEquals(DyePaletteReference.color(dye),
                 registered.get(lamp.getDefaultState().withProperty(COLOR, dye)));
         assertTrue(colors(Map.of("randomthings:rainbowlamp", new Plain())).isEmpty());
     }
@@ -208,7 +210,7 @@ class AdditionalModLightColorsTest {
 
     }
     @Test
-    void augmentationUsesActualStoneRegistryAndOnlyItsLuminousVariants() {
+    void augmentationTableSelectsLuminousVariantsOfConfiguredStone() {
         Block stone = new AncientBlock();
         var registered = colors(Map.of("thaumicaugmentation:stone", stone));
         assertEquals(2, registered.size());
@@ -236,7 +238,7 @@ class AdditionalModLightColorsTest {
             var registered = colors(Map.of(id, block));
             assertEquals(16, registered.size());
             for (EnumDyeColor dye : EnumDyeColor.values())
-                assertEquals(RgbDefaultPalette.glassTransmittance(dye),
+                assertEquals(DyePaletteReference.color(dye),
                     registered.get(block.getDefaultState().withProperty(COLOR, dye)));
             assertTrue(colors(Map.of(id, new Plain())).isEmpty());
             assertTrue(colors(Map.of(id, new CustomSource())).isEmpty());

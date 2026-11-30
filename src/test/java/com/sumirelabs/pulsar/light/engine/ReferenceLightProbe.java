@@ -21,6 +21,7 @@ import net.minecraft.item.EnumDyeColor;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import static com.sumirelabs.pulsar.light.engine.ReferenceLightSolver.*;
@@ -77,7 +78,7 @@ public final class ReferenceLightProbe {
             BlockLightColors.registerEmission(state, kind == Kind.STRONG ? 0xF24 : 0x161);
         }
         BlockLightColors.freeze();
-        verifyDirectionalSky();
+        verifySkyColumnEdits();
         int comparisons = 0;
         for (int minSection : new int[]{0, -2})
             for (int seed : new int[]{91, 48392})
@@ -100,7 +101,7 @@ public final class ReferenceLightProbe {
         System.out.println("REFERENCE_LIGHT_PASS comparisons=" + comparisons + " cellsPerComparison=" + SIZE);
     }
 
-    private static void verifyDirectionalSky() throws Exception {
+    private static void verifySkyColumnEdits() throws Exception {
         for (int kind : new int[]{5, 6, 7}) {
             Fixture fixture = new Fixture(kind, 0, 91);
             PulsarEngine engine = fixture.engine;
@@ -112,6 +113,7 @@ public final class ReferenceLightProbe {
             // The blind side chamber can only receive light through the block's closed north face.
             section.set(8, 13, 7, Blocks.AIR.getDefaultState());
             int white = fixture.packed ? 0x010101 : 1;
+            engine.setLightLevel(8, 15, 8, 15 * white);
             engine.setLightLevel(8, 14, 8, 15 * white);
             var changed = new it.unimi.dsi.fastutil.ints.IntOpenHashSet(new int[]{13 << 8 | 8 << 4 | 8});
             // Each row gives scalar opacity, top loss, bottom loss, expected cell and expected cell below.
@@ -126,7 +128,25 @@ public final class ReferenceLightProbe {
                         + " actual=" + engine.getLightLevel(8, 13, 8) + "," + engine.getLightLevel(8, 12, 8)
                         + "," + engine.getLightLevel(8, 13, 7));
             }
+            // Keep the previous lighting in place across each edit. The roof must extinguish
+            // water and air below, then restore their attenuated values before the water is removed.
+            changeColumn(engine, section, 13, Blocks.WATER, white, 12, 11);
+            changeColumn(engine, section, 14, Blocks.STONE, white, 0, 0);
+            changeColumn(engine, section, 14, Blocks.AIR, white, 12, 11);
+            changeColumn(engine, section, 13, Blocks.AIR, white, 15, 15);
         }
+    }
+
+    private static void changeColumn(PulsarEngine engine, ExtendedBlockStorage section, int y, Block block,
+        int white, int expectedAt13, int expectedAt12) {
+        section.set(8, y, 8, block.getDefaultState());
+        var changed = new it.unimi.dsi.fastutil.ints.IntOpenHashSet(new int[]{y << 8 | 8 << 4 | 8});
+        engine.processBlockPositionChanges(null, 0, 0, changed);
+        if (engine.getLightLevel(8, 13, 8) != white * expectedAt13
+            || engine.getLightLevel(8, 12, 8) != white * expectedAt12)
+            throw new AssertionError("Water column after " + block + " at y=" + y + " in "
+                + engine.getClass().getSimpleName() + ": " + engine.getLightLevel(8, 13, 8) + ","
+                + engine.getLightLevel(8, 12, 8));
     }
     static final class Fixture {
 
@@ -205,6 +225,22 @@ public final class ReferenceLightProbe {
                 engine.appendToIncreaseQueue(entry);
         }
         void flood() {
+            if (!sky) {
+                // Let the production block-light scan find emitters in the actual storage. Only the
+                // independent solver knows which test cells are sources and what they should emit.
+                int first = origin >> 4;
+                int sectionY = bottom >> 4;
+                for (int cz = first; cz < first + 2; cz++)
+                    for (int cx = first; cx < first + 2; cx++) {
+                        Chunk chunk = new Chunk(null, cx, cz);
+                        chunk.getBlockStorageArray()[engine.heightContext.getStorageIndex(sectionY)] = engine
+                            .getChunkSection(cx, sectionY, cz);
+                        engine.lightChunk(chunk, false);
+                    }
+                return;
+            }
+            // The relaxation oracle uses explicit sky sources. verifySkyColumnEdits exercises
+            // the real direct-sky column rules separately.
             for (int y = 1; y < 15; y++)
                 for (int z = 1; z < 31; z++)
                     for (int x = 1; x < 31; x++) {

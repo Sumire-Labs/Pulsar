@@ -41,6 +41,10 @@ public final class CornerLightTweaker implements ITweaker {
     }
 
     public void injectIntoClassLoader(LaunchClassLoader loader) {
+        if (Boolean.getBoolean("issue24.packet") && !Boolean.getBoolean("issue24.sponge")
+            && !Boolean.getBoolean("pulsar.overwrittenChunkUpdate")) {
+            loader.registerTransformer("net.minecraftforge.fml.common.asm.transformers.EventSubscriptionTransformer");
+        }
         if (Boolean.getBoolean("pulsar.fbpProbe")) {
             loader.registerTransformer("com.sumirelabs.pulsar.rgb.FbpBufferAccess");
         }

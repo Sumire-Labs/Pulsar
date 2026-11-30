@@ -11,6 +11,7 @@ import com.sumirelabs.pulsar.api.BlockLightColors;
 import com.sumirelabs.pulsar.api.BlockLightFilters;
 import com.sumirelabs.pulsar.api.RgbStateProperties;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
+import com.sumirelabs.pulsar.rgb.DyePaletteReference;
 import com.sumirelabs.pulsar.rgb.PackedRgbLight;
 import com.sumirelabs.pulsar.rgb.RgbLight;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
@@ -25,10 +26,6 @@ import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 /** Actual packed/per-channel BFS over real sections, with a torch in a closed 3x3x3 glass shell. */
 public final class RgbGlassProbe {
-
-    // Independent reference values from SuperNova LightColors, in wool metadata order.
-    private static final int[] REFERENCE = {0xFFF, 0xFCA, 0xF0F, 0x08F, 0xFF0, 0x8F0, 0xF7A, 0x555,
-        0xAAA, 0x0FF, 0xA0F, 0x00F, 0x830, 0x0F0, 0xF00, 0x111};
 
     public static void main(String[] args) throws Exception {
         boolean legacy = Boolean.parseBoolean(args[0]);
@@ -61,7 +58,7 @@ public final class RgbGlassProbe {
             for (var block : new net.minecraft.block.Block[]{Blocks.STAINED_GLASS, Blocks.STAINED_GLASS_PANE}) {
                 var state = block.getStateFromMeta(dye.getMetadata());
                 if (!legacy && RgbStateProperties
-                    .filter(RgbStateProperties.of(state)) != (0xFFF ^ REFERENCE[dye.getMetadata()]))
+                    .filter(RgbStateProperties.of(state)) != (0xFFF ^ DyePaletteReference.color(dye)))
                     throw new AssertionError("Reference glass palette mismatch: " + dye);
                 test(dye.getName() + (block == Blocks.STAINED_GLASS ? "" : "_pane"), state, source, legacy);
             }

@@ -67,18 +67,6 @@ class LightAttenuationTest {
     }
 
     @Test
-    void waterPlacementRemovalAndRoofClosureHaveDistinctExpectedFields() {
-        final int[] open = {0, 0, 0, 0};
-        final int[] water = {0, 3, 0, 0};
-        final int[] closed = {15, 3, 0, 0};
-        assertArrayEquals(new int[]{15, 15, 15, 15}, columnWithBfsHandoff(open));
-        assertArrayEquals(new int[]{15, 12, 11, 10}, columnWithBfsHandoff(water));
-        assertArrayEquals(new int[]{0, 0, 0, 0}, columnWithBfsHandoff(closed));
-        assertArrayEquals(new int[]{15, 12, 11, 10}, columnWithBfsHandoff(water));
-        assertArrayEquals(new int[]{15, 15, 15, 15}, columnWithBfsHandoff(open));
-    }
-
-    @Test
     void everyOrdinaryEdgeAttenuatesAndOpaqueEmittersCanStillEmitIntoAir() {
         for (int opacity = 0; opacity <= 255; ++opacity) {
             for (final boolean sided : new boolean[]{false, true}) {

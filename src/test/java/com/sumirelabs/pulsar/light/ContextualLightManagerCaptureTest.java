@@ -333,10 +333,17 @@ class ContextualLightManagerCaptureTest {
         var block = new TileLightBlock();
         var manager = new ContextualLightManager(null, WorldHeightContext.VANILLA);
         manager.load(tileChunk(block, 0, 10));
-        block.callback = () -> java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L);
+        block.callback = () -> {
+            final long deadline = System.nanoTime() + 5_000_000L;
+            for (long left; (left = deadline - System.nanoTime()) > 0L;)
+                java.util.concurrent.locks.LockSupport.parkNanos(left);
+        };
         int before = block.calls;
-        manager.flushSamples((x, y, z, lanes) -> fail("Stationary sources changed"));
-        assertTrue(block.calls - before <= 1, "Polling must yield after the callback exceeds its time budget");
+        // A tick can be preempted before its first sample. Examine the tick that actually runs the callback.
+        for (int tick = 0; tick < 10 && block.callback != null; ++tick)
+            manager.flushSamples((x, y, z, lanes) -> fail("Stationary sources changed"));
+        assertNull(block.callback, "The slow callback was never reached");
+        assertEquals(1, block.calls - before, "Polling must yield after the callback exhausts its time budget");
     }
 
     @Test

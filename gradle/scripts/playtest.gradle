@@ -1,0 +1,16 @@
+// The observer is installed only in separate play-test clients.
+def playTest = sourceSets.create('playTest') {
+    compileClasspath = sourceSets.main.output + sourceSets.main.compileClasspath
+}
+def playJar = tasks.register('playTestJar', Jar) {
+    from(playTest.output)
+    archiveFileName.set('pulsar-play-test-mcp.jar')
+    destinationDirectory.set(layout.buildDirectory.dir('intermediates/playtest'))
+}
+def runtimeJar = tasks.named('reobfJar')
+renamer.classes('reobfPlayTestJar', playJar) {
+    dependsOn(runtimeJar)
+    map.setFrom(runtimeJar.map { it.map })
+    libraries.from(sourceSets.main.compileClasspath, sourceSets.main.output)
+    output.set(layout.buildDirectory.file('playtest/pulsar-play-test.jar'))
+}

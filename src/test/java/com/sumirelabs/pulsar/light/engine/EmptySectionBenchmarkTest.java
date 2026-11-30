@@ -4,6 +4,7 @@
 
 package com.sumirelabs.pulsar.light.engine;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
@@ -11,6 +12,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
+
+import com.sumirelabs.pulsar.test.ProbeJvm;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -23,17 +26,22 @@ class EmptySectionBenchmarkTest {
         for (int round = 0; round < 3; round++)
             for (boolean fast : new boolean[]{false, true}) {
                 Path log = directory.resolve(round + "-" + fast + ".log");
-                var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                    "-Dpulsar.light.emptySectionFastPath=" + fast, "-cp", System.getProperty("pulsar.test.classpath"),
+                var process = ProbeJvm.builder(log.getParent(),
+                    "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8",
+                    "-Dpulsar.light.emptySectionFastPath=" + fast, "-cp", ProbeJvm.classpath("classpath"),
                     EmptySectionProbe.class.getName())
                     .redirectErrorStream(true).redirectOutput(log.toFile()).start();
                 if (!process.waitFor(60, TimeUnit.SECONDS)) {
                     process.destroyForcibly();
                     fail("Accessor benchmark timed out");
                 }
-                String output = Files.readString(log);
+                // Keep the child exit status and ASCII measurement lines usable even if a
+                // native diagnostic writes a message in the platform's code page.
+                String output = new String(Files.readAllBytes(log), StandardCharsets.UTF_8);
                 assertEquals(0, process.exitValue(), output);
-                assertTrue(output.contains("EMPTY_ACCESS"), output);
+                for (boolean populated : new boolean[]{false, true})
+                    assertTrue(output.lines().anyMatch(line -> line.startsWith(
+                        "EMPTY_ACCESS fast=" + fast + " populated=" + populated + " medianNs=")), output);
                 output.lines().filter(line -> line.startsWith("EMPTY_ACCESS")).forEach(System.out::println);
             }
     }

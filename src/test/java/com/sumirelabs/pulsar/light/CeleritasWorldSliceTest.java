@@ -14,6 +14,8 @@ import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.sumirelabs.pulsar.test.ProbeJvm;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -24,7 +26,7 @@ class CeleritasWorldSliceTest {
 
     @Test
     void clonedLightRespectsClosedFacesAndPreservesOpenLight() throws Exception {
-        String celeritas = System.getProperty("pulsar.test.celeritasClasspath", "");
+        String celeritas = ProbeJvm.classpath("celeritasClasspath");
         assumeTrue(!celeritas.isEmpty(), "Supply -PceleritasTestClasspath=<Celeritas jar>");
         Path config = directory.resolve("mixins.jar");
         try (var jar = new JarOutputStream(Files.newOutputStream(config))) {
@@ -40,11 +42,10 @@ class CeleritasWorldSliceTest {
         }
         String separator = System.getProperty("path.separator");
         Path log = directory.resolve("worldslice.log");
-        Process child = new ProcessBuilder(
-            Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+        Process child = ProbeJvm.builder(log.getParent(),
             "-Dfoundation.loadsall=true", "-Dissue20.worldSlice=true",
             "-Djdk.net.unixdomain.tmpdir=" + directory.toAbsolutePath(), "-cp",
-            config + separator + System.getProperty("pulsar.test.classpath") + separator + celeritas,
+            config + separator + ProbeJvm.classpath("classpath") + separator + celeritas,
             "top.outlands.foundation.boot.Foundation", "--gameDir", directory.toString(),
             "--tweakClass", "com.sumirelabs.pulsar.light.nativeprobe.CornerLightTweaker",
             "--tweakClass", "org.spongepowered.asm.launch.MixinTweaker")

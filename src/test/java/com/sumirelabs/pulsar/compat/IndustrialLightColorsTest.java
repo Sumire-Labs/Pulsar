@@ -8,10 +8,11 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.sumirelabs.pulsar.api.PositionalColoredLightSource;
-import com.sumirelabs.pulsar.rgb.RgbDefaultPalette;
+import com.sumirelabs.pulsar.rgb.DyePaletteReference;
 import com.sumirelabs.pulsar.rgb.RgbLight;
 import com.sumirelabs.pulsar.rgb.RgbLightAccess;
 
@@ -29,6 +30,7 @@ import net.minecraft.world.IBlockAccess;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@DisplayName("Industrial palette and tile adapters with synthetic blocks and tiles")
 class IndustrialLightColorsTest {
 
     @BeforeAll
@@ -83,7 +85,7 @@ class IndustrialLightColorsTest {
             EnumDyeColor dye = Arrays.stream(EnumDyeColor.values()).filter(c -> c.getName().equals(name)).findFirst()
                 .orElseThrow();
             for (var state : entry.getValue().getBlockState().getValidStates()) {
-                assertEquals(RgbDefaultPalette.glassTransmittance(dye), colors.get(state));
+                assertEquals(DyePaletteReference.color(dye), colors.get(state));
                 int emitted = RgbLightAccess.effectiveEmission(RgbLight.normalize(colors.get(state)),
                     state.getLightValue(), true);
                 assertEquals(state.getLightValue(),
@@ -102,7 +104,7 @@ class IndustrialLightColorsTest {
             Map<IBlockState, Integer> colors = colors(Map.of(id, block));
             assertEquals(16, colors.size());
             for (EnumDyeColor dye : EnumDyeColor.values())
-                assertEquals(RgbDefaultPalette.glassTransmittance(dye),
+                assertEquals(DyePaletteReference.color(dye),
                     colors.get(block.getDefaultState().withProperty(COLOR, dye)));
         }
         assertTrue(colors(Map.of("mekanism:plasticblock", new Dyed(), "enderio:block_dark_fused_glass", new Dyed()))
@@ -181,7 +183,7 @@ class IndustrialLightColorsTest {
         IBlockAccess access = access(tile);
         for (EnumDyeColor dye : EnumDyeColor.values()) {
             tile.colour.dye = dye.getDyeDamage();
-            assertEquals(RgbLight.normalize(RgbDefaultPalette.glassTransmittance(dye)),
+            assertEquals(RgbLight.normalize(DyePaletteReference.color(dye)),
                 IndustrialDynamicLightColors.mekanismPanel(state, access, BlockPos.ORIGIN));
         }
         tile.colour.dye = EnumDyeColor.BLUE.getDyeDamage();

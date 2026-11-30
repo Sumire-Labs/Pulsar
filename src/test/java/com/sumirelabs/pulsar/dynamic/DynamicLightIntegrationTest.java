@@ -7,6 +7,8 @@ import java.util.jar.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.sumirelabs.pulsar.test.ProbeJvm;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class DynamicLightIntegrationTest {
@@ -23,10 +25,10 @@ class DynamicLightIntegrationTest {
             jar.closeEntry();
         }
         Path log = directory.resolve("probe.log");
-        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+        var process = ProbeJvm.builder(log.getParent(),
             "-Dfoundation.loadsall=true", "-Dpulsar.dynamicProbe=true",
             "-Djdk.net.unixdomain.tmpdir=" + directory.toAbsolutePath(),
-            "-cp", config + System.getProperty("path.separator") + System.getProperty("pulsar.test.classpath"),
+            "-cp", config + System.getProperty("path.separator") + ProbeJvm.classpath("classpath"),
             "top.outlands.foundation.boot.Foundation", "--gameDir", directory.toString(),
             "--tweakClass", "com.sumirelabs.pulsar.light.nativeprobe.CornerLightTweaker",
             "--tweakClass", "org.spongepowered.asm.launch.MixinTweaker")

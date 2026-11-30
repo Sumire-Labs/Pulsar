@@ -449,12 +449,6 @@ final class InitialLightCoordinator {
         }
     }
 
-    boolean hasPending(final long chunkCoordinate) {
-        synchronized (this.lock) {
-            return this.completions.containsKey(chunkCoordinate);
-        }
-    }
-
     Future<Void> getPendingFuture(final long chunkCoordinate) {
         synchronized (this.lock) {
             final ChunkLightCompletion completion = this.completions.get(chunkCoordinate);

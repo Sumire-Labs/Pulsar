@@ -7,10 +7,11 @@ package com.sumirelabs.pulsar.compat;
 import java.util.*;
 
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.sumirelabs.pulsar.api.ColoredLightSource;
-import com.sumirelabs.pulsar.rgb.RgbDefaultPalette;
+import com.sumirelabs.pulsar.rgb.DyePaletteReference;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -24,6 +25,7 @@ import net.minecraft.util.ResourceLocation;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@DisplayName("Optional mod palette lookup with synthetic registry entries")
 class ModLightColorsTest {
 
     // XU2 PropertyEnumSimple serializes ordinary enums, not IStringSerializable.
@@ -99,7 +101,7 @@ class ModLightColorsTest {
 
     }
     @Test
-    void legacyPortsUseVerifiedTwelveIdsAndPreserveOffStates() {
+    void legacyPresetTableUsesConfiguredIdsAndPreservesOffStates() {
         Map<String, Integer> expected = Map.ofEntries(
             Map.entry("thermalfoundation:fluid_glowstone", 0xFC7), Map.entry("thermalexpansion:cell", 0x800),
             Map.entry("buildcraftcore:marker_volume", 0x037), Map.entry("buildcraftcore:marker_path", 0x070),
@@ -264,7 +266,7 @@ class ModLightColorsTest {
         assertTrue(output.isEmpty());
     }
     @Test
-    void verifiedStatePropertiesSelectAllSixteenColorsAndKnownPylons() {
+    void fixturePropertiesSelectAllSixteenColorsAndConfiguredPylons() {
         Flower flowers = new Flower();
         Pylon pylons = new Pylon();
         Map<ResourceLocation, Block> blocks = Map.of(new ResourceLocation("botania", "shinyFlower"), flowers,
@@ -273,7 +275,7 @@ class ModLightColorsTest {
         ModLightColors.registerDefaults(blocks::get, output::put);
         assertEquals(19, output.size());
         for (var state : flowers.getBlockState().getValidStates())
-            assertEquals(RgbDefaultPalette.glassTransmittance(state.getValue(COLOR)), output.get(state));
+            assertEquals(DyePaletteReference.color(state.getValue(COLOR)), output.get(state));
         assertEquals(0x08F, output.get(pylons.getDefaultState().withProperty(VARIANT, Variant.MANA)));
         assertEquals(0x0F0, output.get(pylons.getDefaultState().withProperty(VARIANT, Variant.NATURA)));
         assertEquals(0xFAD, output.get(pylons.getDefaultState().withProperty(VARIANT, Variant.GAIA)));
@@ -398,7 +400,7 @@ class ModLightColorsTest {
         ModLightColors.registerDefaults(key -> key.equals(id) ? light : null, output::put);
         assertEquals(16, output.size());
         for (var state : light.getBlockState().getValidStates())
-            assertEquals(RgbDefaultPalette.glassTransmittance(state.getValue(COLOR)), output.get(state));
+            assertEquals(DyePaletteReference.color(state.getValue(COLOR)), output.get(state));
         output.clear();
         ModLightColors.registerDefaults(key -> key.equals(id) ? new Plain() : null, output::put);
         assertTrue(output.isEmpty());

@@ -11,6 +11,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.sumirelabs.pulsar.test.ProbeJvm;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class PublicApiRegistrationTest {
@@ -24,9 +26,8 @@ class PublicApiRegistrationTest {
         for (String mode : new String[]{"SCALAR", "RGB"}) {
             Path home = Files.createDirectory(temp.resolve(mode));
             Path output = home.resolve("probe.log");
-            var process = new ProcessBuilder(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-cp", System.getProperty("pulsar.test.classpath"),
+            var process = ProbeJvm.builder(output.getParent(),
+                "-cp", ProbeJvm.classpath("classpath"),
                 PublicApiRegistrationProbe.class.getName(), home.toString(), mode)
                 .redirectErrorStream(true).redirectOutput(output.toFile()).start();
             boolean finished = process.waitFor(60, TimeUnit.SECONDS);

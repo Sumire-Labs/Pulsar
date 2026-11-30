@@ -181,6 +181,9 @@ apply(from = "gradle/scripts/pulsar-test-configurations.gradle")
 apply(from = "gradle/scripts/dependencies.gradle")
 apply(from = "gradle/scripts/pulsar-testing.gradle")
 apply(from = "gradle/scripts/mixin.gradle.kts")
+if (providers.gradleProperty("pulsarPlayTest").orElse("false").get().toBoolean()) {
+    apply(from = "gradle/scripts/playtest.gradle")
+}
 apply(from = "gradle/scripts/runs.gradle.kts")
 if (spotlessEnabled) {
     apply(plugin = "com.diffplug.spotless")
@@ -188,7 +191,7 @@ if (spotlessEnabled) {
         encoding("UTF-8")
         lineEndings = com.diffplug.spotless.LineEnding.UNIX
         java {
-            target("src/main/java/**/*.java", "src/test/java/**/*.java", "src/apiExample/java/**/*.java")
+            target("src/main/java/**/*.java", "src/test/java/**/*.java", "src/apiExample/java/**/*.java", "src/playTest/java/**/*.java")
             toggleOffOn()
             importOrderFile("gradle/spotless/spotless.importorder")
             removeUnusedImports()

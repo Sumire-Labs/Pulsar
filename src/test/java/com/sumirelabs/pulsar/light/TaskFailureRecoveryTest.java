@@ -355,7 +355,7 @@ class TaskFailureRecoveryTest {
                 queue.completeTask(edge);
                 assertFalse(chunk.ready);
                 assertFalse(completion.published);
-                assertFalse(coordinator.hasPending(0));
+                assertNull(coordinator.getPendingFuture(0));
                 assertThrows(java.util.concurrent.ExecutionException.class,
                     () -> completion.future.get(2, java.util.concurrent.TimeUnit.SECONDS));
                 assertThrows(java.util.concurrent.ExecutionException.class,
@@ -401,7 +401,7 @@ class TaskFailureRecoveryTest {
                     .getMessage());
             assertThrows(java.util.concurrent.ExecutionException.class,
                 () -> task.onComplete.get(2, java.util.concurrent.TimeUnit.SECONDS));
-            assertFalse(coordinator.hasPending(0));
+            assertNull(coordinator.getPendingFuture(0));
         }
     }
 
@@ -445,7 +445,7 @@ class TaskFailureRecoveryTest {
                     () -> edge.onComplete.get(2, java.util.concurrent.TimeUnit.SECONDS));
             }
         }
-        assertFalse(coordinator.hasPending(0));
+        assertNull(coordinator.getPendingFuture(0));
         assertFalse(queue.hasWork());
     }
 

@@ -12,6 +12,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.sumirelabs.pulsar.test.ProbeJvm;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class IndustrialLightCompatibilityTest {
@@ -20,15 +22,15 @@ class IndustrialLightCompatibilityTest {
     @Test
     void releasedIndustrialModsUseSafeContextualSamples() throws Exception {
         for (String mod : List.of("experimental", "classic", "enderio")) {
-            String cp = System.getProperty("pulsar.test.classpath");
+            String cp = ProbeJvm.classpath("classpath");
             if (mod.equals("classic")) {
                 cp = java.util.Arrays.stream(cp.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator)))
                     .filter(path -> !path.toLowerCase(java.util.Locale.ROOT).contains("industrialcraft-2"))
                     .collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator));
-                cp += java.io.File.pathSeparator + System.getProperty("pulsar.test.classicClasspath");
+                cp += java.io.File.pathSeparator + ProbeJvm.classpath("classicClasspath");
             }
             Path log = directory.resolve(mod + ".log");
-            var child = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+            var child = ProbeJvm.builder(log.getParent(),
                 "-cp", cp, IndustrialLightProbe.class.getName(), mod).redirectErrorStream(true)
                 .redirectOutput(log.toFile()).start();
             if (!child.waitFor(60, TimeUnit.SECONDS)) {

@@ -66,6 +66,8 @@ dependencies {
     testImplementation('com.enderio.core:EnderCore:1.12.2-0.5.78:deobf') { transitive = false }
     compatTestMods(deobf('com.enderio:EnderIO:1.12.2-5.3.72')) { transitive = false }
     classicTestMods(deobf('maven.modrinth:ic2classic:1.5.15')) { transitive = false }
+    // Inspect the released a12 height API in isolation from Forge's coremod discovery.
+    depthsTestMod('maven.modrinth:depths-update:a7UvxTwP') { transitive = false }
     // Exercise the real 1.12.2 multipart API without making it a runtime dependency.
     testImplementation('codechicken:ForgeMultipart:1.12.2-2.6.2.83:deobf') { transitive = false }
     testImplementation('codechicken:CodeChickenLib:1.12.2-3.2.3.358:deobf') { transitive = false }

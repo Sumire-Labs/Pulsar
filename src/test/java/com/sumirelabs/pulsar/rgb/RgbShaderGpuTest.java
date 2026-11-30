@@ -11,6 +11,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.sumirelabs.pulsar.test.ProbeJvm;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -22,9 +24,9 @@ class RgbShaderGpuTest {
     void actualGpuCompilesAndRendersTheLightfield() throws Exception {
         assumeTrue(Boolean.getBoolean("pulsar.test.gpu"), "Enable with -PpulsarGpuTests=true");
         Path log = directory.resolve("gpu.log");
-        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-            "-cp", System.getProperty("pulsar.test.gpuClasspath") + System.getProperty("path.separator")
-                + System.getProperty("pulsar.test.classpath"),
+        var process = ProbeJvm.builder(log.getParent(),
+            "-cp", ProbeJvm.classpath("gpuClasspath") + System.getProperty("path.separator")
+                + ProbeJvm.classpath("classpath"),
             RgbShaderGpuProbe.class.getName())
             .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         if (!process.waitFor(60, TimeUnit.SECONDS)) {
@@ -33,7 +35,7 @@ class RgbShaderGpuTest {
         }
         String output = Files.readString(log);
         assertEquals(0, process.exitValue(), output);
-        assertTrue(output.contains("RGB_GPU_PASS cases=8"), output);
+        assertTrue(output.lines().anyMatch("RGB_GPU_PASS cases=10"::equals), output);
         System.out.println(output);
     }
 

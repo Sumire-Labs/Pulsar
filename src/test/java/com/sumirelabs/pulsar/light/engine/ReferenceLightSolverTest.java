@@ -10,6 +10,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.sumirelabs.pulsar.test.ProbeJvm;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class ReferenceLightSolverTest {
@@ -18,8 +20,8 @@ class ReferenceLightSolverTest {
     @Test
     void propagationAndIncrementalEditsMatchIndependentRelaxation() throws Exception {
         Path log = directory.resolve("reference.log");
-        Process child = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-            "-cp", System.getProperty("pulsar.test.classpath"), ReferenceLightProbe.class.getName())
+        Process child = ProbeJvm.builder(log.getParent(),
+            "-cp", ProbeJvm.classpath("classpath"), ReferenceLightProbe.class.getName())
             .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         if (!child.waitFor(60, TimeUnit.SECONDS)) {
             child.destroyForcibly();

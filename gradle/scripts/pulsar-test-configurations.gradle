@@ -2,6 +2,7 @@ configurations {
     gpuTestRuntime
     compatTestMods
     classicTestMods
+    depthsTestMod
     rendererTestMods
     fbpFancierTestMods
     fbpFanciestTestMods
