@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now apply per server tick, shared by all dimensions, instead of per dimension.
   Light changes that mods announce are still applied immediately; silent changes
   may take up to about a second to appear.
+- Send block updates that span several chunks to players in the same tick.
+  Previously chunks were sent one by one as their light finished, so machines
+  switching together (for example GregTech coils) could briefly look out of sync
+  across chunk borders. Ready chunks now wait up to `chunkPacketGroupWaitTicks`
+  (default 4) for touching chunks.
 - Reduce terrain mesh rebuild cost in Forge's `VertexLighterSmoothAo` by reusing
   sampled opacity and sharing corner occlusion checks between sky and block light.
 - Skip dynamic light lookups during rendering until the world receives its first

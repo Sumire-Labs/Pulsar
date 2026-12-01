@@ -208,6 +208,14 @@ public class PulsarConfig {
         @Config.RangeInt(min = 1, max = 50000) public volatile int tileEntityLightBudgetMicros = 1000;
 
         @Config.Comment({
+            "Maximum server ticks a finished chunk update waits for touching chunks whose light is still being",
+            "calculated, so edits spanning several chunks (for example many machines switching at once) reach",
+            "players in the same tick instead of appearing chunk by chunk. Default 4.",
+            "0 sends each chunk as soon as its own light is ready. Changes apply without a restart."
+        })
+        @Config.RangeInt(min = 0, max = 40) public volatile int chunkPacketGroupWaitTicks = 4;
+
+        @Config.Comment({
             "Time in milliseconds spent draining one batch by a dedicated server lighting worker.",
             "Applies only when experimentalServerLightThreads=0; shared-pool workers run claimed tasks directly.",
             "Default 15. Smaller values check the queue between batches more often.",

@@ -61,10 +61,14 @@ public abstract class MixinPlayerChunkMapEntry {
     // Height mods can overwrite update(), so wrap the method instead of hooking a call inside its body.
     @WrapMethod(method = "update")
     private void pulsar$updateWithLight(final Operation<Void> original) {
-        if (this.chunk != null && this.changes >= net.minecraftforge.common.ForgeModContainer.clumpingThreshold) {
+        if (this.chunk != null && this.changes != 0 && this.sentToPlayers) {
             final WorldLightManager manager = ((PulsarWorld) this.chunk.getWorld()).pulsar$getLightManager();
-            if (manager != null && !manager.canSendUpdatedChunkLight(this.chunk.x, this.chunk.z)) {
-                manager.deferChunkPacketUpdate(this.chunk);
+            final boolean needsLight = this.changes >= net.minecraftforge.common.ForgeModContainer.clumpingThreshold;
+            // Section packets carry light and wait for it. Any update also waits for touching
+            // chunks still lighting, so one edit across chunks is not shown chunk by chunk.
+            if (manager != null && (needsLight && !manager.canSendUpdatedChunkLight(this.chunk.x, this.chunk.z)
+                || manager.shouldGroupChunkPacket(this.chunk.x, this.chunk.z))) {
+                manager.deferChunkPacketUpdate(this.chunk, needsLight);
                 return; // Keep changes and changedSectionFilter for the manager's retry.
             }
         }

@@ -60,6 +60,12 @@ final class DeferredChunkUpdates<T> {
         return pending.size();
     }
 
+    /** Visits entries without mutating the queue. */
+    void forEach(Send<T> action) {
+        for (var entry : pending.long2ObjectEntrySet())
+            action.accept(entry.getLongKey(), entry.getValue());
+    }
+
     void drain(Check<T> decision, Send<T> send) {
         if (pending.isEmpty()) {
             return;

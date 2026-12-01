@@ -67,7 +67,10 @@ public final class WorldLightManager {
 
     private final SnapshotChunkMap loadedChunkMap = new SnapshotChunkMap();
     // Only accessed by server-thread packet/update callbacks, never by workers.
-    private final DeferredChunkUpdates<Chunk> deferredChunkUpdates = new DeferredChunkUpdates<>();
+    private record DeferredPacket(Chunk chunk, long since, boolean needsLight) {
+    }
+    private final DeferredChunkUpdates<DeferredPacket> deferredChunkUpdates = new DeferredChunkUpdates<>();
+    private boolean releasingChunkPackets;
     private InitialChunkSendRetries<PlayerChunkMapEntry, Chunk> deferredInitialChunkSends;
     private final DeferredChunkUpdates<Chunk> deferredRelightRefreshes = new DeferredChunkUpdates<>();
     private static final class SentNeighbour {
@@ -533,7 +536,38 @@ public final class WorldLightManager {
     }
 
     public void deferChunkPacketUpdate(final Chunk chunk) {
-        this.deferredChunkUpdates.defer(CoordinateUtils.getChunkKey(chunk.x, chunk.z), chunk);
+        this.deferChunkPacketUpdate(chunk, true);
+    }
+
+    /**
+     * Defers a chunk update packet. Section packets carry light and wait for it; block
+     * change packets do not, but wait with touching chunks so a multi-chunk edit
+     * reaches clients together. See {@link #shouldGroupChunkPacket}.
+     */
+    public void deferChunkPacketUpdate(final Chunk chunk, final boolean needsLight) {
+        final long key = CoordinateUtils.getChunkKey(chunk.x, chunk.z);
+        final DeferredPacket old = this.deferredChunkUpdates.get(key);
+        if (old != null && old.chunk == chunk) {
+            if (needsLight && !old.needsLight)
+                this.deferredChunkUpdates.defer(key, new DeferredPacket(chunk, old.since, true));
+            return;
+        }
+        this.deferredChunkUpdates.defer(key, new DeferredPacket(chunk, this.world.getTotalWorldTime(), needsLight));
+    }
+
+    /**
+     * A sendable chunk update waits while a touching chunk cannot send its light yet:
+     * that chunk may hold the rest of the same edit. Its packet is then released by
+     * {@link #processDeferredChunkUpdates} together with the touching chunks.
+     */
+    public boolean shouldGroupChunkPacket(final int cx, final int cz) {
+        if (this.releasingChunkPackets || PulsarConfig.performance.chunkPacketGroupWaitTicks <= 0)
+            return false;
+        for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+                if (this.getLoadedChunk(cx + dx, cz + dz) != null && !this.canSendUpdatedChunkLight(cx + dx, cz + dz))
+                    return true;
+        return false;
     }
 
     /** PlayerChunkMap clears its changed-entry set after update(), so it cannot own retries. */
@@ -554,14 +588,7 @@ public final class WorldLightManager {
                     net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
                         new net.minecraftforge.event.world.ChunkWatchEvent.Watch(entry.getChunk(), player));
             });
-        this.deferredChunkUpdates.drain((key, chunk) -> {
-            final PlayerChunkMapEntry entry = serverWorld.getPlayerChunkMap().getEntry(chunk.x, chunk.z);
-            if (this.loadedChunkMap.get(key) != chunk || entry == null || entry.getChunk() != chunk)
-                return DeferredChunkUpdates.Decision.DROP;
-            return this.canSendUpdatedChunkLight(chunk.x, chunk.z)
-                ? DeferredChunkUpdates.Decision.SEND
-                : DeferredChunkUpdates.Decision.WAIT;
-        }, (key, chunk) -> serverWorld.getPlayerChunkMap().getEntry(chunk.x, chunk.z).update());
+        this.releaseChunkPacketUpdates(serverWorld);
         this.deferredRelightRefreshes.drain((key, chunk) -> {
             final PlayerChunkMapEntry entry = serverWorld.getPlayerChunkMap().getEntry(chunk.x, chunk.z);
             if (this.loadedChunkMap.get(key) != chunk || entry == null || entry.getChunk() != chunk)
@@ -584,6 +611,29 @@ public final class WorldLightManager {
                 ? DeferredChunkUpdates.Decision.SEND
                 : DeferredChunkUpdates.Decision.WAIT;
         }, this::refreshSentNeighbour);
+    }
+
+    private void releaseChunkPacketUpdates(final WorldServer serverWorld) {
+        if (this.deferredChunkUpdates.size() == 0)
+            return;
+        final it.unimi.dsi.fastutil.longs.LongOpenHashSet held = ChunkPacketGroups.held(this.deferredChunkUpdates,
+            (key, packet) -> packet.needsLight && !this.canSendUpdatedChunkLight(packet.chunk.x, packet.chunk.z),
+            DeferredPacket::since, this.world.getTotalWorldTime(), PulsarConfig.performance.chunkPacketGroupWaitTicks);
+        final boolean wasReleasing = this.releasingChunkPackets;
+        this.releasingChunkPackets = true;
+        try {
+            this.deferredChunkUpdates.drain((key, packet) -> {
+                final Chunk chunk = packet.chunk;
+                final PlayerChunkMapEntry entry = serverWorld.getPlayerChunkMap().getEntry(chunk.x, chunk.z);
+                if (this.loadedChunkMap.get(key) != chunk || entry == null || entry.getChunk() != chunk)
+                    return DeferredChunkUpdates.Decision.DROP;
+                if (held.contains(key) || packet.needsLight && !this.canSendUpdatedChunkLight(chunk.x, chunk.z))
+                    return DeferredChunkUpdates.Decision.WAIT;
+                return DeferredChunkUpdates.Decision.SEND;
+            }, (key, packet) -> serverWorld.getPlayerChunkMap().getEntry(packet.chunk.x, packet.chunk.z).update());
+        } finally {
+            this.releasingChunkPackets = wasReleasing;
+        }
     }
 
     /** Wait only for batches already present at the sampling boundary after this packet.
