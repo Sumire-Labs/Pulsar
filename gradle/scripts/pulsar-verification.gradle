@@ -39,7 +39,7 @@ def verifyPulsarJar = tasks.register('verifyPulsarJar') {
                 throw new GradleException('Pulsar annotation has incorrect version, Mod ID or Cleanroom requirement.')
             }
             def refmap = new groovy.json.JsonSlurper().parse(bytes('pulsar.refmap.json'))
-            ['MixinChunk': 'getLightFor', 'MixinRgbDynamicBuffer': 'putColorRGBA(IIII)V'].each { mixin, selector ->
+            ['MixinChunk': 'needsSaving', 'MixinRgbDynamicBuffer': 'putColorRGBA(IIII)V'].each { mixin, selector ->
                 def mapped = refmap.mappings["com/sumirelabs/pulsar/mixin/${mixin}"]?.get(selector)
                 if (!(mapped instanceof String) || !mapped.contains(';func_')) {
                     throw new GradleException("Missing production Mixin mapping: ${mixin} ${selector}")

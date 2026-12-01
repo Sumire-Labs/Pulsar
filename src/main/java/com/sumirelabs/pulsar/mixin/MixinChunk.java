@@ -11,6 +11,7 @@ import java.util.Arrays;
 
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -57,6 +58,14 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
     @Shadow public boolean isLightPopulated;
     @Shadow
     @Final private World world;
+    @Shadow
+    @Final private ExtendedBlockStorage[] storageArrays;
+    @Shadow
+    @Final public static ExtendedBlockStorage NULL_BLOCK_STORAGE;
+
+    @Shadow
+    public abstract boolean canSeeSky(BlockPos pos);
+
     @Unique private volatile SWMRNibbleArray[] pulsar$blockNibbles;
     @Unique private volatile SWMRNibbleArray[] pulsar$skyNibbles;
     @Unique private boolean[] pulsar$blockEmptinessMap;
@@ -140,40 +149,60 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
      * Once Pulsar owns usable light state, expose it through the vanilla chunk
      * API. Empty sections have no vanilla storage but still have SWMR values.
      */
-    @Inject(method = "getLightFor", at = @At("HEAD"), cancellable = true, require = 0)
-    private void pulsar$getLightFor(final EnumSkyBlock lightType, final BlockPos pos,
-        final CallbackInfoReturnable<Integer> cir) {
-        if (!this.pulsar$isLightUsable()) {
-            return;
+    /**
+     * @reason Meshing reads light for every block; a cancellable inject allocated
+     * a CallbackInfoReturnable per call. Falls back to the vanilla body unchanged.
+     * @author Sumire Labs
+     */
+    @Overwrite
+    public int getLightFor(final EnumSkyBlock lightType, final BlockPos pos) {
+        if (this.pulsar$isLightUsable()) {
+            final WorldHeightContext heightContext = this.pulsar$getHeightContext();
+            if (lightType == EnumSkyBlock.SKY)
+                return this.world.provider.hasSkyLight()
+                    ? ChunkLightHelper.getSkyLight(
+                        heightContext, this.pulsar$skyNibbles, pos.getX(), pos.getY(), pos.getZ())
+                    : 0;
+            return ChunkLightHelper.getBlockLight(
+                heightContext, this.pulsar$blockNibbles, pos.getX(), pos.getY(), pos.getZ());
         }
-
-        final WorldHeightContext heightContext = this.pulsar$getHeightContext();
-        if (lightType == EnumSkyBlock.SKY) {
-            cir.setReturnValue(this.world.provider.hasSkyLight()
-                ? ChunkLightHelper.getSkyLight(
-                    heightContext, this.pulsar$skyNibbles, pos.getX(), pos.getY(), pos.getZ())
-                : 0);
-            return;
-        }
-
-        cir.setReturnValue(ChunkLightHelper.getBlockLight(
-            heightContext, this.pulsar$blockNibbles, pos.getX(), pos.getY(), pos.getZ()));
+        final int x = pos.getX() & 15, y = pos.getY(), z = pos.getZ() & 15;
+        final ExtendedBlockStorage storage = this.storageArrays[y >> 4];
+        if (storage == NULL_BLOCK_STORAGE)
+            return this.canSeeSky(pos) ? lightType.defaultLightValue : 0;
+        if (lightType == EnumSkyBlock.SKY)
+            return this.world.provider.hasSkyLight() ? storage.getSkyLight(x, y & 15, z) : 0;
+        return lightType == EnumSkyBlock.BLOCK ? storage.getBlockLight(x, y & 15, z) : lightType.defaultLightValue;
     }
 
-    @Inject(method = "getLightSubtracted", at = @At("HEAD"), cancellable = true)
-    private void pulsar$getLightSubtracted(final BlockPos pos, final int amount,
-        final CallbackInfoReturnable<Integer> cir) {
-        if (!this.pulsar$isLightUsable())
-            return;
-        final WorldHeightContext height = this.pulsar$getHeightContext();
-        final int x = pos.getX(), y = pos.getY(), z = pos.getZ();
-        final int sky = (this.world.provider.hasSkyLight()
-            ? ChunkLightHelper.getSkyLight(height, this.pulsar$skyNibbles, x, y, z)
-            : 0) - amount;
-        cir.setReturnValue(sky >= 15
-            ? sky
-            : Math.max(sky,
-                ChunkLightHelper.getBlockLight(height, this.pulsar$blockNibbles, x, y, z)));
+    /**
+     * @reason Same per-call allocation as {@link #getLightFor}. Falls back to the vanilla body unchanged.
+     * @author Sumire Labs
+     */
+    @Overwrite
+    public int getLightSubtracted(final BlockPos pos, final int amount) {
+        if (this.pulsar$isLightUsable()) {
+            final WorldHeightContext height = this.pulsar$getHeightContext();
+            final int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+            final int sky = (this.world.provider.hasSkyLight()
+                ? ChunkLightHelper.getSkyLight(height, this.pulsar$skyNibbles, x, y, z)
+                : 0) - amount;
+            return sky >= 15
+                ? sky
+                : Math.max(sky,
+                    ChunkLightHelper.getBlockLight(height, this.pulsar$blockNibbles, x, y, z));
+        }
+        final int x = pos.getX() & 15, y = pos.getY(), z = pos.getZ() & 15;
+        final ExtendedBlockStorage storage = this.storageArrays[y >> 4];
+        if (storage == NULL_BLOCK_STORAGE)
+            return this.world.provider.hasSkyLight() && amount < EnumSkyBlock.SKY.defaultLightValue
+                ? EnumSkyBlock.SKY.defaultLightValue - amount
+                : 0;
+        int light = (this.world.provider.hasSkyLight() ? storage.getSkyLight(x, y & 15, z) : 0) - amount;
+        final int block = storage.getBlockLight(x, y & 15, z);
+        if (block > light)
+            light = block;
+        return light;
     }
 
     @Inject(method = "<init>(Lnet/minecraft/world/World;II)V", at = @At("RETURN"), require = 0)
