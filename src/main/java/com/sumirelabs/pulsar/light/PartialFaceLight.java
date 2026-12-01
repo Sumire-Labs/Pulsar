@@ -4,6 +4,7 @@
 
 package com.sumirelabs.pulsar.light;
 
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockCarpet;
 import net.minecraft.block.BlockSlab;
 import net.minecraft.block.BlockStairs;
@@ -27,8 +28,10 @@ public final class PartialFaceLight {
     private PartialFaceLight() {}
 
     public static boolean applies(IBlockState state) {
-        return !state.isFullCube() && (state.getBlock() instanceof BlockSlab || state.getBlock() instanceof BlockStairs
-            || state.getBlock() instanceof BlockCarpet);
+        // The type check rejects almost every block; isFullCube is a virtual call per vertex.
+        Block block = state.getBlock();
+        return (block instanceof BlockSlab || block instanceof BlockStairs || block instanceof BlockCarpet)
+            && !state.isFullCube();
     }
 
     /** A cube face against a stair/slab is only partly visible and needs the same sampling. */

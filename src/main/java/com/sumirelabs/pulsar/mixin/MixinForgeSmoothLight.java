@@ -13,8 +13,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.sumirelabs.pulsar.light.PartialFaceLight;
 import com.sumirelabs.pulsar.light.SmoothLightMatrix;
 
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.color.BlockColors;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.client.model.pipeline.VertexLighterFlat;
 import net.minecraftforge.client.model.pipeline.VertexLighterSmoothAo;
 
@@ -23,6 +25,40 @@ public abstract class MixinForgeSmoothLight extends VertexLighterFlat {
 
     protected MixinForgeSmoothLight(BlockColors colors) {
         super(colors);
+    }
+
+    /** Faces whose {@link PartialFaceLight#applies} result is known for the current block, and their results. */
+    @Unique private int pulsar$partialKnown;
+    @Unique private int pulsar$partialFaces;
+    @Unique private IBlockState pulsar$partialState;
+    @Unique private long pulsar$partialPos;
+
+    @Inject(method = "updateBlockInfo", at = @At("HEAD"))
+    private void pulsar$resetPartialFaces(CallbackInfo ci) {
+        this.pulsar$partialKnown = 0;
+    }
+
+    /** Every vertex of a face asks the same question; answer it once per face and block. */
+    @Unique
+    private boolean pulsar$partialFace(EnumFacing surface) {
+        IBlockState state = blockInfo.getState();
+        BlockPos pos = blockInfo.getBlockPos();
+        long key = pos.toLong();
+        if (state != this.pulsar$partialState || key != this.pulsar$partialPos) {
+            // Renderers that skip updateBlockInfo still never reuse another block's answer.
+            this.pulsar$partialState = state;
+            this.pulsar$partialPos = key;
+            this.pulsar$partialKnown = 0;
+        }
+        int bit = 1 << surface.ordinal();
+        if ((this.pulsar$partialKnown & bit) == 0) {
+            this.pulsar$partialKnown |= bit;
+            if (PartialFaceLight.applies(blockInfo.getWorld(), state, pos, surface))
+                this.pulsar$partialFaces |= bit;
+            else
+                this.pulsar$partialFaces &= ~bit;
+        }
+        return (this.pulsar$partialFaces & bit) != 0;
     }
 
     @Inject(method = "updateLightmap", at = @At("RETURN"))
@@ -38,7 +74,7 @@ public abstract class MixinForgeSmoothLight extends VertexLighterFlat {
             : axis == 1
                 ? (normal[1] > 0 ? EnumFacing.UP : EnumFacing.DOWN)
                 : (normal[2] > 0 ? EnumFacing.SOUTH : EnumFacing.NORTH);
-        if (PartialFaceLight.applies(blockInfo.getWorld(), blockInfo.getState(), blockInfo.getBlockPos(), surface)) {
+        if (this.pulsar$partialFace(surface)) {
             int original = ((int) (lightmap[0] * 65535 / 2) & 0xffff)
                 | (((int) (lightmap[1] * 65535 / 2) & 0xffff) << 16);
             int packed = PartialFaceLight.sample(blockInfo.getWorld(), blockInfo.getState(), blockInfo.getBlockPos(),
