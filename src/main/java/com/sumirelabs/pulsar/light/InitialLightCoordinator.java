@@ -26,6 +26,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 final class InitialLightCoordinator {
 
     static final int MAX_RELIGHT_ATTEMPTS = 2;
+    private static final long[] EMPTY_KEYS = new long[0];
 
     private final SnapshotChunkMap loadedChunks;
     private final LightQueue skyQueue;
@@ -36,6 +37,10 @@ final class InitialLightCoordinator {
     private final it.unimi.dsi.fastutil.longs.LongOpenHashSet failedChunks = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(
         0);
     private volatile int failedCount;
+    // Published after giving up; their light must not be saved as valid. Guarded by lock.
+    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet bestEffortChunks = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(
+        0);
+    private volatile int bestEffortCount;
     private long nextGeneration;
 
     InitialLightCoordinator(final SnapshotChunkMap loadedChunks,
@@ -141,6 +146,8 @@ final class InitialLightCoordinator {
             superseded = this.completions.put(key, completion);
             this.failedChunks.remove(key);
             this.failedCount = this.failedChunks.size();
+            this.bestEffortChunks.remove(key);
+            this.bestEffortCount = this.bestEffortChunks.size();
 
             // Queue both lanes while holding the generation lock so a newer
             // request cannot be followed by an older task insertion.
@@ -190,6 +197,8 @@ final class InitialLightCoordinator {
             removed = this.completions.remove(key);
             this.failedChunks.remove(key);
             this.failedCount = this.failedChunks.size();
+            this.bestEffortChunks.remove(key);
+            this.bestEffortCount = this.bestEffortChunks.size();
             if (this.skyQueue != null) {
                 this.skyQueue.removeChunk(chunkX, chunkZ);
             }
@@ -439,6 +448,61 @@ final class InitialLightCoordinator {
                 CoordinateUtils.getChunkX(chunkCoordinate), CoordinateUtils.getChunkZ(chunkCoordinate),
                 publishFailure);
         }
+    }
+
+    long[] failedKeys() {
+        if (this.failedCount == 0)
+            return EMPTY_KEYS;
+        synchronized (this.lock) {
+            return this.failedChunks.toLongArray();
+        }
+    }
+
+    /**
+     * Last resort after automatic relights keep failing, as upstream SuperNova does:
+     * publish the best light available so players are not left without the chunk
+     * and its neighbours. The light is not saved (see {@link #isBestEffort}), so it is recalculated after a reload.
+     */
+    boolean publishFailedAnyway(final long key, final Chunk chunk) {
+        synchronized (chunk) {
+            synchronized (this.lock) {
+                if (!this.isAbandoned(key, chunk))
+                    return false;
+            }
+            try {
+                ((PulsarChunk) chunk).pulsar$syncLightToVanilla();
+            } catch (final Throwable t) {
+                Pulsar.LOGGER.error("Failed to copy best-effort light for chunk ({}, {})", chunk.x, chunk.z, t);
+            }
+            synchronized (this.lock) {
+                // A relight queued meanwhile owns the chunk again.
+                if (!this.isAbandoned(key, chunk))
+                    return false;
+                this.failedChunks.remove(key);
+                this.failedCount = this.failedChunks.size();
+                final PulsarChunk pulsarChunk = (PulsarChunk) chunk;
+                this.bestEffortChunks.add(key);
+                this.bestEffortCount = this.bestEffortChunks.size();
+                pulsarChunk.pulsar$setSavedLightValid(false);
+                pulsarChunk.pulsar$setLightUsable(true);
+                pulsarChunk.pulsar$setLightReady(true);
+                return true;
+            }
+        }
+    }
+
+    /** Light published by {@link #publishFailedAnyway}; saving it would make the guess permanent. */
+    boolean isBestEffort(final long key) {
+        if (this.bestEffortCount == 0)
+            return false;
+        synchronized (this.lock) {
+            return this.bestEffortChunks.contains(key);
+        }
+    }
+
+    private boolean isAbandoned(final long key, final Chunk chunk) {
+        return this.failedChunks.contains(key) && !this.completions.containsKey(key)
+            && this.loadedChunks.get(key) == chunk;
     }
 
     boolean hasFailed(final long key) {

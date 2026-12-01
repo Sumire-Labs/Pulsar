@@ -71,6 +71,11 @@ public final class WorldLightManager {
     }
     private final DeferredChunkUpdates<DeferredPacket> deferredChunkUpdates = new DeferredChunkUpdates<>();
     private boolean releasingChunkPackets;
+    // Owner-thread recovery of chunks whose lighting failed. See recoverFailedLight().
+    private static final int MAX_AUTOMATIC_RELIGHTS = 3;
+    private static final long FAILED_RELIGHT_DELAY_TICKS = 20L;
+    private final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap automaticRelights = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+    private final it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap failedRelightAt = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
     private InitialChunkSendRetries<PlayerChunkMapEntry, Chunk> deferredInitialChunkSends;
     private final DeferredChunkUpdates<Chunk> deferredRelightRefreshes = new DeferredChunkUpdates<>();
     private static final class SentNeighbour {
@@ -195,6 +200,8 @@ public final class WorldLightManager {
     }
 
     public void unregisterChunk(final int cx, final int cz) {
+        this.automaticRelights.remove(CoordinateUtils.getChunkKey(cx, cz));
+        this.failedRelightAt.remove(CoordinateUtils.getChunkKey(cx, cz));
         this.deferredLightChecks.removeChunk(cx, cz);
         this.clientRenderUpdates.remove(CoordinateUtils.getChunkKey(cx, cz));
         this.deferredChunkUpdates.remove(CoordinateUtils.getChunkKey(cx, cz));
@@ -392,6 +399,7 @@ public final class WorldLightManager {
      * publish/drain step.
      */
     public void processClientRenderUpdates() {
+        this.recoverFailedLight();
         final long started = System.nanoTime();
         final long budget = Math.max(1, Math.min(10, PulsarConfig.features.clientLightBudgetMs)) * 1_000_000L;
         final long deadline = started + budget;
@@ -574,6 +582,7 @@ public final class WorldLightManager {
     public void processDeferredChunkUpdates() {
         if (!(this.world instanceof WorldServer serverWorld))
             return;
+        this.recoverFailedLight();
         if (this.deferredChunkWatches.isEmpty() && this.deferredChunkUpdates.size() == 0
             && this.deferredRelightRefreshes.size() == 0 && this.deferredSeamRefreshes.size() == 0)
             return;
@@ -1078,6 +1087,59 @@ public final class WorldLightManager {
         return false;
     }
 
+    /**
+     * Failed lighting keeps a chunk and its neighbours unsent, so retry it with
+     * growing delays (1, 2 and 4 seconds), then publish the best available light
+     * rather than leave the area missing for players until it unloads.
+     */
+    private void recoverFailedLight() {
+        // A successful relight ends the episode, so a later unrelated failure gets fresh retries.
+        if (!this.automaticRelights.isEmpty()) {
+            final var it = this.automaticRelights.keySet().iterator();
+            while (it.hasNext()) {
+                final long key = it.nextLong();
+                final Chunk chunk = this.loadedChunkMap.get(key);
+                if (chunk == null || ((PulsarChunk) chunk).pulsar$isLightReady() && !this.initialLighting.hasFailed(key)
+                    && !this.initialLighting.isBestEffort(key))
+                    it.remove();
+            }
+        }
+        final long[] failed = this.initialLighting.failedKeys();
+        if (failed.length == 0) {
+            if (!this.failedRelightAt.isEmpty())
+                this.failedRelightAt.clear();
+            return;
+        }
+        if (this.failedRelightAt.size() > failed.length)
+            this.failedRelightAt.keySet().retainAll(it.unimi.dsi.fastutil.longs.LongOpenHashSet.of(failed));
+        final long now = this.world.getTotalWorldTime();
+        for (final long key : failed) {
+            final Chunk chunk = this.loadedChunkMap.get(key);
+            if (chunk == null)
+                continue;
+            final int attempts = this.automaticRelights.get(key);
+            if (!this.failedRelightAt.containsKey(key)) {
+                this.failedRelightAt.put(key, now + (FAILED_RELIGHT_DELAY_TICKS << attempts));
+                continue;
+            }
+            if (now < this.failedRelightAt.get(key))
+                continue;
+            this.failedRelightAt.remove(key);
+            final int cx = CoordinateUtils.getChunkX(key), cz = CoordinateUtils.getChunkZ(key);
+            if (attempts < MAX_AUTOMATIC_RELIGHTS) {
+                this.automaticRelights.put(key, attempts + 1);
+                Pulsar.LOGGER.warn("Lighting failed for chunk ({}, {}); relighting it (attempt {} of {}).", cx, cz,
+                    attempts + 1, MAX_AUTOMATIC_RELIGHTS);
+                this.forceRelightChunk(cx, cz);
+            } else if (this.initialLighting.publishFailedAnyway(key, chunk)) {
+                Pulsar.LOGGER.error("Lighting for chunk ({}, {}) kept failing; sending its best available light.",
+                    cx, cz);
+                if (!this.world.isRemote)
+                    this.deferredRelightRefreshes.defer(key, chunk);
+            }
+        }
+    }
+
     public boolean forceRelightChunk(final int cx, final int cz) {
         final long key = CoordinateUtils.getChunkKey(cx, cz);
         final Chunk chunk = this.loadedChunkMap.get(key);
@@ -1290,7 +1352,8 @@ public final class WorldLightManager {
             return true;
         for (int dz = -1; dz <= 1; dz++)
             for (int dx = -1; dx <= 1; dx++)
-                if (this.contextualLight.hasFailedSamples(cx + dx, cz + dz)
+                if (this.initialLighting.isBestEffort(CoordinateUtils.getChunkKey(cx + dx, cz + dz))
+                    || this.contextualLight.hasFailedSamples(cx + dx, cz + dz)
                     || this.rgbContextualLight != null && this.rgbContextualLight.hasFailedSamples(cx + dx, cz + dz))
                     return true;
         return false;
@@ -1375,6 +1438,8 @@ public final class WorldLightManager {
         this.deferredLightChecks.clear();
         this.clientRenderUpdates.clear();
         this.deferredChunkUpdates.clear();
+        this.automaticRelights.clear();
+        this.failedRelightAt.clear();
         if (this.deferredInitialChunkSends != null)
             this.deferredInitialChunkSends.clear();
         this.deferredRelightRefreshes.clear();

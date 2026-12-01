@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Recover chunks whose lighting failed, for example when a mod block throws on a
+  lighting worker. Such a chunk and its neighbours were never sent to players until
+  the area unloaded. Pulsar now relights it after 1, 2 and 4 seconds and, if it still
+  fails, sends its best available light without saving it, like SuperNova.
 - Preserve sky and block light in empty sections when gameplay queries combine
   the two light levels and when the server sends a chunk to a client.
 - Send lit chunks at the edge of a player's view and refresh affected sections

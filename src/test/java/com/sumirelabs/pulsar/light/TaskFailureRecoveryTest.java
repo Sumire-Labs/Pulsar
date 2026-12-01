@@ -482,6 +482,41 @@ class TaskFailureRecoveryTest {
         assertFalse(coordinator.hasFailed(0));
     }
 
+    @Test
+    void abandonedFailuresPublishBestEffortLightButNeverOverARelight() throws Exception {
+        Bootstrap.register();
+        var chunk = allocate(AuditChunk.class);
+        chunk.ready = chunk.usable = chunk.saved = true;
+        var loaded = new SnapshotChunkMap();
+        loaded.put(0, chunk);
+        var queue = new LightQueue(WorldHeightContext.VANILLA);
+        var coordinator = new InitialLightCoordinator(loaded, null, queue);
+        queue.queueBlockChange(0, 64, 0);
+        var task = queue.removeFirstTask();
+        coordinator.fail(task, new IllegalStateException("Edit failed"));
+        queue.completeTask(task);
+        assertArrayEquals(new long[]{0}, coordinator.failedKeys());
+
+        coordinator.queue(0, 0, chunk); // A relight owns the chunk again.
+        assertFalse(coordinator.publishFailedAnyway(0, chunk));
+        var relight = queue.removeFirstTask();
+        coordinator.fail(relight, new IllegalStateException("Relight failed"));
+        queue.completeTask(relight);
+        assertFalse(coordinator.publishFailedAnyway(0, allocate(AuditChunk.class)), "Published a replaced chunk");
+
+        assertTrue(coordinator.publishFailedAnyway(0, chunk));
+        assertTrue(chunk.ready);
+        assertTrue(chunk.usable);
+        assertFalse(chunk.saved, "Best-effort light must be recalculated after a reload");
+        assertTrue(coordinator.isBestEffort(0), "Best-effort light must not be saved as valid");
+        assertEquals(1, chunk.publications);
+        assertFalse(coordinator.hasFailed(0));
+        assertEquals(0, coordinator.failedKeys().length);
+        assertFalse(coordinator.publishFailedAnyway(0, chunk));
+        coordinator.queue(0, 0, chunk);
+        assertFalse(coordinator.isBestEffort(0), "A new generation replaces the best-effort light");
+    }
+
     private static void run(boolean sky, boolean overflow) throws Exception {
         Bootstrap.register();
         LightStats.enabled = false;
