@@ -7,7 +7,7 @@ package com.sumirelabs.pulsar.light;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 
 import com.sumirelabs.pulsar.compat.ArchitectureShapeLight;
 import com.sumirelabs.pulsar.compat.BedrockOreLightTile;
@@ -74,10 +74,21 @@ public final class ContextualLightManager {
     private long sampleTick;
     private final ContextualLightSnapshot.Samples<IBlockState> samples = new ContextualLightSnapshot.Samples<>();
     private final TrackedLightSources<BlockPos, TrackedSource> trackedSources = new TrackedLightSources<>();
+    // Server-thread count of worlds polling tracked sources; they share one budget.
+    private static int pollingWorlds = 1;
 
     public ContextualLightManager(final World world, final WorldHeightContext height) {
         this.world = world;
         this.height = height;
+    }
+
+    /** Sets how many worlds share the per-server-tick fallback polling budget. */
+    public static void setPollingWorlds(final int worlds) {
+        pollingWorlds = Math.max(1, worlds);
+    }
+
+    public boolean hasTrackedSources() {
+        return PulsarConfig.features.trackTileEntityLight && !this.trackedSources.isEmpty();
     }
 
     public boolean isOwnerThread() {
@@ -306,19 +317,24 @@ public final class ContextualLightManager {
     private void pollTracked(final LightChanges changes) {
         if (!PulsarConfig.features.trackTileEntityLight || this.trackedSources.isEmpty())
             return;
-        final int limit = Math.min(this.trackedSources.size(),
-            Math.max(1, PulsarConfig.performance.tileEntityLightSamplesPerTick));
-        final long budget = Math.max(1L, PulsarConfig.performance.tileEntityLightBudgetMicros) * 1000L;
+        final int size = this.trackedSources.size();
+        // Both limits apply per server tick and are shared by every world that
+        // polls, so a modpack's many loaded dimensions do not multiply the cost.
+        final int worlds = Math.max(1, pollingWorlds);
+        final int limit = Math.min(size,
+            Math.max(1, Math.max(1, PulsarConfig.performance.tileEntityLightSamplesPerTick) / worlds));
+        final long budget = Math.max(1_000L,
+            Math.max(1L, PulsarConfig.performance.tileEntityLightBudgetMicros) * 1_000L / worlds);
         final long start = System.nanoTime();
         final BlockPos.MutableBlockPos samplePos = new BlockPos.MutableBlockPos();
-        final BiConsumer<BlockPos, TrackedSource> sample = (pos, source) -> {
+        final BiPredicate<BlockPos, TrackedSource> sample = (pos, source) -> {
             final Entry entry = source.entry;
             final boolean sameTile = source.tile != null && !source.tile.isInvalid()
                 && entry.chunk.getTileEntityMap().get(pos) == source.tile;
             final int lanes = this.capture(entry, pos.getX() & 15, pos.getY(), pos.getZ() & 15, false, samplePos);
             // MOD callbacks may unload/replace this chunk reentrantly.
             if (!entry.active)
-                return;
+                return true;
             if (!sameTile || lanes != 0)
                 this.track(entry, pos);
             if (lanes != 0) {
@@ -327,12 +343,20 @@ public final class ContextualLightManager {
                 // An observed change additionally triggers prompt invalidation.
                 this.requestNeighbours(pos.getX(), pos.getY(), pos.getZ());
             }
+            // A replaced TileEntity installs a new source and resets its backoff.
+            return lanes != 0;
         };
         // One world-wide source cursor gives dense and sparse chunks the same
         // revisit interval. Never scan exhausted chunks or restart at chunk 0.
-        for (int samples = 0; samples < limit && !this.trackedSources.isEmpty()
-            && System.nanoTime() - start < budget; samples++) {
-            this.trackedSources.sampleNext(sample);
+        // Sources whose light keeps not changing back off for a few passes, so
+        // a tick walks at most one pass and skipped sources make no callback.
+        // Explicit notifications (checkLight, block and TileEntity changes)
+        // are sampled by flushPending and never wait for this fallback poll.
+        int samples = 0;
+        for (int steps = 0; steps < size && samples < limit && !this.trackedSources.isEmpty(); steps++) {
+            // One slow MOD callback can exhaust the budget on its own.
+            if (this.trackedSources.pollNext(sample) && (++samples >= limit || System.nanoTime() - start >= budget))
+                break;
         }
     }
 

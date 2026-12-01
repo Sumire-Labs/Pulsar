@@ -189,15 +189,17 @@ public class PulsarConfig {
         @Config.RequiresMcRestart public boolean conservativeLightTaskReservations = false;
 
         @Config.Comment({
-            "Maximum fallback TileEntity light samples per world tick. Default 4096.",
+            "Maximum fallback TileEntity light samples per server tick, shared by all worlds. Default 4096.",
             "A round-robin cursor prevents starvation; larger source counts take multiple ticks to revisit.",
+            "Sources whose light stays unchanged are revisited less often, up to every 16th pass.",
             "Explicit block changes, TileEntity installation/removal and worker misses are processed first",
             "and are not limited by this fallback budget. Changes apply without a restart."
         })
         @Config.RangeInt(min = 1, max = 1000000) public volatile int tileEntityLightSamplesPerTick = 4096;
 
         @Config.Comment({
-            "Soft time limit in microseconds for fallback TileEntity light polling per world tick. Default 1000 (1 ms).",
+            "Soft time limit in microseconds for fallback TileEntity light polling per server tick. Default 1000 (1 ms).",
+            "Worlds with tracked sources share this limit, so loaded dimensions do not multiply the cost.",
             "Polling stops at the first of this limit and tileEntityLightSamplesPerTick.",
             "A single MOD callback cannot be interrupted and may exceed this limit.",
             "Lower budgets reduce tick cost but delay changes from MODs which do not notify light updates.",

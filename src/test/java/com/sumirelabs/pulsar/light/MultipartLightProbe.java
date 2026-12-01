@@ -183,7 +183,8 @@ public final class MultipartLightProbe {
         for (int i = 0; i < 100; i++)
             world.manager.publishContextualLight();
         int baselineReads = world.reads - baselineStart;
-        check(baselineReads == (rgb ? 200 : 100), "Unexpected polling baseline: " + baselineReads);
+        // An unchanged polled source backs off: passes 0, 2, 6, 14, then every 16th.
+        check(baselineReads > 0 && baselineReads < (rgb ? 200 : 100), "Unexpected polling baseline: " + baselineReads);
 
         // Same host state and same scalar level: color change must still publish.
         MultipartFixtures.parts(tile, MultipartFixtures.part("pulsar:lantern"));
@@ -204,7 +205,9 @@ public final class MultipartLightProbe {
         clearQueues(world.manager);
         check(((MultipartLightTile) tile).pulsar$needsLightPolling(), "Unknown part incorrectly opted out");
         dynamic.level = 3;
-        world.manager.publishContextualLight();
+        // A backed-off source is revisited within 2^MAX_IDLE passes of one source.
+        for (int tick = 0; tick < 1 << TrackedLightSources.MAX_IDLE; tick++)
+            world.manager.publishContextualLight();
         assertWorker(world, block.getDefaultState(), 3, 0x333, rgb);
         clearQueues(world.manager);
 
@@ -241,7 +244,11 @@ public final class MultipartLightProbe {
         reads = world.reads;
         for (int i = 0; i < 10; i++)
             world.manager.publishContextualLight();
-        check(world.reads - reads == (rgb ? 20 : 10), "Mixed chunk polled its constant material");
+        // Only the unknown part is tracked; unchanged, it backs off but is still polled.
+        check(((TrackedLightSources<?, ?>) tracking.get(world.manager.contextualLight())).size() == 1,
+            "Mixed chunk polled its constant material");
+        check(world.reads - reads > 0 && world.reads - reads < (rgb ? 20 : 10),
+            "Unexpected mixed chunk polling: " + (world.reads - reads));
         MultipartFixtures.parts(other, MultipartFixtures.part("pulsar:glowstone"));
         other.notifyPartChange(null);
         world.manager.publishContextualLight();

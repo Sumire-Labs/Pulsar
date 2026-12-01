@@ -197,7 +197,8 @@ class ContextualLightManagerCaptureTest {
         assertTrue(changes.isEmpty());
         assertFalse(manager.hasPending(0, 0));
         block.emission = 12;
-        for (int tick = 0; tick < 4; tick++)
+        // Sources sampled unchanged once are skipped for one pass before their next poll.
+        for (int tick = 0; tick < 8; tick++)
             manager.flushSamples((x, y, z, lanes) -> changes.add(new BlockPos(x, y, z)));
         for (int x = 0; x < 10; x++) {
             assertEquals(12, LightInfo
@@ -280,6 +281,7 @@ class ContextualLightManagerCaptureTest {
         manager.load(tileChunk(first, 0, 3));
         manager.load(tileChunk(second, 1, 3));
         int a = first.calls, b = second.calls;
+        // The first pass visits every source once, alternating fairly between chunks.
         for (int tick = 0; tick < 6; tick++)
             manager.flushSamples((x, y, z, lanes) -> fail("Stationary sources changed"));
         assertEquals(3, first.calls - a);
@@ -287,10 +289,12 @@ class ContextualLightManagerCaptureTest {
         manager.unload(0, 0);
         a = first.calls;
         b = second.calls;
-        for (int tick = 0; tick < 3; tick++)
+        // Unchanged sources back off, but the remaining chunk is still revisited.
+        for (int tick = 0; tick < 6; tick++)
             manager.flushSamples((x, y, z, lanes) -> fail("Stationary sources changed"));
         assertEquals(a, first.calls);
-        assertEquals(3, second.calls - b);
+        assertTrue(second.calls - b >= 3, "Every remaining source must be revisited");
+        assertTrue(second.calls - b < 6, "Unchanged sources must back off");
     }
 
     @Test
@@ -302,10 +306,11 @@ class ContextualLightManagerCaptureTest {
         for (int c = 1; c <= 3; c++)
             manager.load(tileChunk(block, c, 1));
         block.visited = new java.util.HashSet<>();
+        // The first full pass takes 15 ticks at three samples per tick.
         for (int tick = 0; tick < 15; tick++) {
             int before = block.calls;
             manager.flushSamples((x, y, z, lanes) -> fail("Stationary light changed"));
-            assertEquals(3, block.calls - before);
+            assertEquals(tick < 14 ? 3 : 1, block.calls - before);
         }
         assertEquals(43, block.visited.size(),
             "Dense chunks must not wait longer simply because other chunks contain few sources");

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Reduce server tick time in modpacks with many machines and loaded dimensions.
+  Fallback polling of TileEntity light sources backs off for sources whose light
+  does not change, and `tileEntityLightSamplesPerTick` and `tileEntityLightBudgetMicros`
+  now apply per server tick, shared by all dimensions, instead of per dimension.
+  Light changes that mods announce are still applied immediately; silent changes
+  may take up to about a second to appear.
 - Reduce terrain mesh rebuild cost in Forge's `VertexLighterSmoothAo` by reusing
   sampled opacity and sharing corner occlusion checks between sky and block light.
 - Skip dynamic light lookups during rendering until the world receives its first

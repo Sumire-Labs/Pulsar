@@ -4,6 +4,7 @@
 
 package com.sumirelabs.pulsar.proxy;
 
+import com.sumirelabs.pulsar.light.ContextualLightManager;
 import com.sumirelabs.pulsar.light.LightDataSerializer;
 import com.sumirelabs.pulsar.light.WorldLightManager;
 import com.sumirelabs.pulsar.world.PulsarWorld;
@@ -29,14 +30,18 @@ public class CommonProxy implements IProxy {
         final var server = net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
         if (server == null || server.worlds == null)
             return;
+        int pollingWorlds = 0;
         for (final var world : server.worlds)
             if (world instanceof PulsarWorld pulsar) {
                 final WorldLightManager manager = pulsar.pulsar$getLightManager();
                 if (manager != null) {
                     manager.retryInitialChunkSends();
                     manager.processDeferredChunkUpdates();
+                    if (manager.contextualLight().hasTrackedSources())
+                        pollingWorlds++;
                 }
             }
+        ContextualLightManager.setPollingWorlds(pollingWorlds);
     }
 
     @SubscribeEvent

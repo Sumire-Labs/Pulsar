@@ -61,6 +61,55 @@ class TrackedLightSourcesTest {
     }
 
     @Test
+    void unchangedSourcesBackOffAndChangesResetTheirPollInterval() {
+        // With one source, each pollNext is one cursor pass. Unchanged polls
+        // skip 1, 3, 7 and then at most 15 passes.
+        var pollPasses = new ArrayList<Integer>();
+        var fresh = new TrackedLightSources<Integer, String>();
+        fresh.update(1, "one");
+        for (int pass = 0; pass < 40; pass++)
+            if (fresh.pollNext((key, value) -> false))
+                pollPasses.add(pass);
+        assertEquals(java.util.List.of(0, 2, 6, 14, 30), pollPasses);
+        // A reported change polls again on the next pass.
+        var changing = new TrackedLightSources<Integer, String>();
+        changing.update(1, "one");
+        var changePasses = new ArrayList<Integer>();
+        for (int pass = 0; pass < 6; pass++) {
+            final int current = pass;
+            if (changing.pollNext((key, value) -> current >= 2))
+                changePasses.add(current);
+        }
+        assertEquals(java.util.List.of(0, 2, 3, 4, 5), changePasses);
+    }
+
+    @Test
+    void replacingASourceResetsItsBackoff() {
+        var tracked = new TrackedLightSources<Integer, String>();
+        tracked.update(1, "one");
+        for (int pass = 0; pass < 31; pass++)
+            tracked.pollNext((key, value) -> false);
+        // Fully backed off: the next 15 passes are skipped.
+        assertFalse(tracked.pollNext((key, value) -> false));
+        tracked.update(1, "replacement");
+        assertTrue(tracked.pollNext((key, value) -> false));
+        assertFalse(tracked.pollNext((key, value) -> false));
+        // Replacement during the callback also counts as a change.
+        var polledAfterReplace = new ArrayList<Integer>();
+        for (int pass = 0; pass < 3; pass++) {
+            final int current = pass;
+            if (tracked.pollNext((key, value) -> {
+                if (current == 0)
+                    tracked.update(1, "again");
+                polledAfterReplace.add(current);
+                return false;
+            }))
+                continue;
+        }
+        assertEquals(java.util.List.of(0, 1), polledAfterReplace);
+    }
+
+    @Test
     void mutableLookupsDoNotReplaceRetainedKeysOrRetainRemovalKeys() {
         var tracked = new TrackedLightSources<net.minecraft.util.math.BlockPos, Object>();
         var key = new net.minecraft.util.math.BlockPos(1, 2, 3);
