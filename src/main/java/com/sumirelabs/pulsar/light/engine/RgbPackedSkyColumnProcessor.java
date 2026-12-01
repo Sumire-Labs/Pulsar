@@ -20,7 +20,12 @@ final class RgbPackedSkyColumnProcessor {
     private final RgbPackedSkyChannelEngine engine;
     private final boolean[] checked;
     private final SWMRNibbleArray[][] removed;
-    private final int[] columnY = new int[256], breakY = new int[3];
+    private static final int[] NO_DIRECT_SKY = {Integer.MAX_VALUE, 0};
+    private static final int AIR_INFO = LightInfo.of(net.minecraft.init.Blocks.AIR.getDefaultState());
+    private final int[] columnY = new int[256], columnMinY = new int[256];
+    private final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<int[]> profiles = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+    private long lastColumn = Long.MIN_VALUE;
+    private int[] lastProfile;
     RgbPackedSkyColumnProcessor(RgbPackedSkyChannelEngine engine) {
         this.engine = engine;
         checked = new boolean[engine.heightContext.getTotalLightSections()];
@@ -35,9 +40,11 @@ final class RgbPackedSkyColumnProcessor {
     void clear() {
         for (var plane : removed)
             Arrays.fill(plane, null);
+        clearProfiles();
     }
     void resetChecks() {
         Arrays.fill(checked, false);
+        clearProfiles();
     }
     void init(int cx, int cy, int cz, boolean extrude, boolean initRemoved) {
         if (cy < engine.minLightSection || cy > engine.maxLightSection || engine.getChunkInCache(cx, cz) == null)
@@ -138,96 +145,150 @@ final class RgbPackedSkyColumnProcessor {
         for (int sy = engine.maxLightSection; sy >= engine.minLightSection; sy--)
             checkNull(cx, sy, cz, true);
     }
-    private int extruded(int x, int y, int z) {
-        int result = 0;
-        for (int c = 0; c < 3; c++) {
-            int value = 15;
-            for (int sy = y >> 4; sy <= engine.maxLightSection; sy++) {
-                if (sy < engine.minLightSection)
-                    continue;
-                var nibble = engine.rgb.plane(c, index(x >> 4, sy, z >> 4));
-                if (nibble == null || nibble.isNullNibbleUpdating())
-                    continue;
-                int yy = sy == y >> 4 ? y & 15 : 0;
-                value = PackedRgbLight.toCompact(engine.getLightLevel(index(x >> 4, sy, z >> 4),
-                    (x & 15) | (z & 15) << 4 | yy << 8)) >>> ((2 - c) * 4) & 15;
-                break;
-            }
-            result |= value << ((2 - c) * 8);
+    /**
+     * Direct sky reaching (x, y, z): full white above the column, reduced by each
+     * filter it passes (stained glass and other blocks with scalar opacity 0) and
+     * stopped where vanilla stops direct sky. Like SuperNova, a filtered column keeps
+     * its reduced color all the way down instead of fading by one per block.
+     * Weaker light from water or partial geometry still uses the shared BFS.
+     */
+    int directAt(int x, int y, int z) {
+        long key = (long) x << 32 | z & 0xFFFFFFFFL;
+        int[] profile = key == lastColumn ? lastProfile : profiles.get(key);
+        if (profile == null) {
+            profile = profile(x, z);
+            profiles.put(key, profile);
         }
-        return result;
+        lastColumn = key;
+        lastProfile = profile;
+        int value = PackedRgbLight.ALL_CHANNELS;
+        for (int i = 0; i < profile.length && profile[i] >= y; i += 2)
+            value = profile[i + 1];
+        return value;
     }
-    private void direct(int x, int startY, int z, boolean extrude, boolean delayed) {
-        Arrays.fill(breakY, startY);
-        int active = fullMask(extruded(x, startY + 1, z));
-        if (active == 0)
-            return;
-        checkNull(x >> 4, startY >> 4, z >> 4, extrude);
-        int aboveInfo = engine.lightInfoAt(engine.getBlockState(x, startY + 1, z), x, startY + 1, z);
-        long directions = PulsarEngine.AxisDirection.POSITIVE_Y.everythingButThisDirection;
-        int y = startY;
-        for (; y >= engine.minLightSection << 4; y--) {
-            if ((y & 15) == 15)
-                checkNull(x >> 4, y >> 4, z >> 4, extrude);
+    /**
+     * Channels of direct sky below 15. Full channels are recognized from stored values
+     * exactly as before (direct sky is the only light that reaches 15), so untinted
+     * columns behave as they always have.
+     */
+    int tintedDirectAt(int x, int y, int z) {
+        int value = directAt(x, y, z);
+        return value == PackedRgbLight.ALL_CHANNELS ? 0 : value & ~fullMask(value);
+    }
+    /** Block states may change between operations; never reuse a column across them. */
+    void clearProfiles() {
+        profiles.clear();
+        lastColumn = Long.MIN_VALUE;
+        lastProfile = null;
+    }
+    private boolean hasCachedSection(int cx, int cz) {
+        for (int sy = engine.minLightSection; sy <= engine.maxLightSection; sy++)
+            if (engine.getChunkSection(cx, sy, cz) != null)
+                return true;
+        return false;
+    }
+    // Pairs of (y, value): cells at y and below, down to the next pair, receive value.
+    private int[] profile(int x, int z) {
+        if (engine.getChunkInCache(x >> 4, z >> 4) == null && !hasCachedSection(x >> 4, z >> 4))
+            return NO_DIRECT_SKY; // Unknown terrain must not claim direct sky.
+        it.unimi.dsi.fastutil.ints.IntArrayList out = new it.unimi.dsi.fastutil.ints.IntArrayList(4);
+        int value = PackedRgbLight.ALL_CHANNELS;
+        int aboveInfo = AIR_INFO;
+        for (int y = engine.maxLightSection << 4 | 15; y >= engine.minLightSection << 4; y--) {
+            var section = engine.getChunkSection(x >> 4, y >> 4, z >> 4);
+            if (section == null || section.isEmpty()) {
+                aboveInfo = AIR_INFO;
+                y &= ~15;
+                continue;
+            }
             var state = engine.getBlockState(x, y, z);
             int info = engine.lightInfoAt(state, x, y, z);
-            int stopped;
-            if (!LightInfo.canExtrudeDirectSky(15, aboveInfo, info))
-                stopped = active;
-            else
-                stopped = active & PackedRgbLight.channelPresenceMask(RgbLightAccess.packedAbsorption(
-                    engine.world, state, engine.fluid(x, y, z), x, y, z, 0));
-            for (int c = 0; c < 3; c++)
-                if ((stopped & 15 << ((2 - c) * 8)) != 0)
-                    breakY[c] = y;
-            active &= ~stopped;
-            if (active == 0)
+            int next = LightInfo.canExtrudeDirectSky(15, aboveInfo, info)
+                ? PackedRgbLight.packedSubRGB(value,
+                    RgbLightAccess.packedAbsorption(engine.world, state, engine.fluid(x, y, z), x, y, z, 0))
+                : 0;
+            if (next != value) {
+                out.add(y);
+                out.add(next);
+                value = next;
+                if (value == 0)
+                    break;
+            }
+            aboveInfo = info;
+        }
+        return out.toIntArray();
+    }
+    private void direct(int x, int startY, int z, boolean extrude, boolean delayed) {
+        if (directAt(x, startY + 1, z) == 0)
+            return;
+        checkNull(x >> 4, startY >> 4, z >> 4, extrude);
+        long directions = PulsarEngine.AxisDirection.POSITIVE_Y.everythingButThisDirection;
+        for (int y = startY; y >= engine.minLightSection << 4; y--) {
+            if ((y & 15) == 15)
+                checkNull(x >> 4, y >> 4, z >> 4, extrude);
+            int value = directAt(x, y, z);
+            if (value == 0)
                 break;
-            boolean appended = engine.appendToIncreaseQueue(engine.entry(x, y, z, active, directions,
-                PackedRgbChannelEngine.sided(info)));
+            int info = engine.lightInfoAt(engine.getBlockState(x, y, z), x, y, z);
+            // Write on increase: the column's own old values may be cleared by its decrease.
+            boolean appended = engine.appendToIncreaseQueue(engine.entry(x, y, z, value, directions,
+                PackedRgbChannelEngine.sided(info) | PulsarEngine.FLAG_WRITE_LEVEL));
             if (engine.getNibbleFromCache(x >> 4, y >> 4, z >> 4) == null) {
                 if (appended)
                     --engine.increaseQueueInitialLength;
                 y &= ~15;
-                aboveInfo = LightInfo.of(net.minecraft.init.Blocks.AIR.getDefaultState());
-            } else {
-                if (!delayed)
-                    engine.setLightLevel(x, y, z, PackedRgbLight.packedMax(engine.getLightLevel(x, y, z), active));
-                aboveInfo = info;
-            }
+            } else if (!delayed)
+                engine.setLightLevel(x, y, z, PackedRgbLight.packedMax(engine.getLightLevel(x, y, z), value));
         }
-        for (int c = 0; c < 3; c++)
-            if ((active & 15 << ((2 - c) * 8)) != 0)
-                breakY[c] = y;
     }
-    private void decreaseColumn(int x, int z) {
-        // Components can stop at different filters. Read geometry/levels once for all three.
-        int top = Math.max(breakY[0], Math.max(breakY[1], breakY[2]));
-        int stopped = 0;
+    /**
+     * Removes the column's old light below a change. Old direct values can have any color
+     * now, so they are not recognizable by value; remove everything the old column could
+     * have reached, i.e. down to the first unchanged block that stops direct sky. The
+     * direct pass and the decrease seeds restore whatever is still lit.
+     */
+    private void decreaseColumn(int x, int top, int bottom, int z, IntSet positions) {
+        // Everything above the highest change is unchanged, so without direct sky there now,
+        // the column had none before either. Scattered light is left to checkBlock.
+        if (directAt(x, top + 1, z) == 0)
+            return;
+        long directions = PulsarEngine.AxisDirection.POSITIVE_Y.everythingButThisDirection;
+        int aboveInfo = engine.lightInfoAt(engine.getBlockState(x, top + 1, z), x, top + 1, z);
+        boolean aboveChanged = false;
         for (int y = top; y >= engine.minLightSection << 4; y--) {
-            int eligible = 0;
-            for (int c = 0; c < 3; c++)
-                if (y <= breakY[c] && (stopped & 1 << c) == 0)
-                    eligible |= 15 << ((2 - c) * 8);
-            if (eligible == 0)
-                continue;
             checkNull(x >> 4, y >> 4, z >> 4, true);
             int idx = index(x >> 4, y >> 4, z >> 4);
             if (engine.nibbleCache[idx] == null) {
+                aboveInfo = AIR_INFO;
+                aboveChanged = false;
                 y &= ~15;
                 continue;
             }
-            int mask = fullMask(engine.getLightLevel(x, y, z)) & eligible;
-            for (int c = 0; c < 3; c++) {
-                int bits = 15 << ((2 - c) * 8);
-                if ((eligible & bits) != 0 && (mask & bits) == 0)
-                    stopped |= 1 << c;
-            }
-            if (mask != 0)
-                engine.appendToDecreaseQueue(engine.entry(x, y, z, mask,
-                    PulsarEngine.AxisDirection.POSITIVE_Y.everythingButThisDirection, 0));
-            if (stopped == 7)
+            int info = engine.lightInfoAt(engine.getBlockState(x, y, z), x, y, z);
+            boolean changed = positions.contains(y << 8 | (z & 15) << 4 | x & 15);
+            // A boundary involving a changed block may have passed direct sky before the change.
+            if (!changed && !aboveChanged && !LightInfo.canExtrudeDirectSky(15, aboveInfo, info))
                 break;
+            aboveChanged = changed;
+            int current = engine.getLightLevel(x, y, z);
+            if (current == 0)
+                break;
+            // Stored light covers the old direct value. Channels no brighter than the new direct
+            // value need no decrease; direct() raises them.
+            int stale = changed ? current : current & PackedRgbLight.maskWhereGreater(current, directAt(x, y, z));
+            if (stale == 0) {
+                // Below every change the old and new columns pass the same blocks, so old
+                // direct sky stays at or below the new value from here down.
+                if (y < bottom)
+                    break;
+                aboveInfo = info;
+                aboveChanged = changed;
+                continue;
+            }
+            // A changed cell can also have lit cells above it, as checkBlock would have decreased.
+            engine.appendToDecreaseQueue(engine.entry(x, y, z, stale,
+                changed ? PulsarEngine.ALL_DIRECTIONS_BITSET : directions, 0));
+            aboveInfo = info;
         }
     }
     private void applyDelayed() {
@@ -252,17 +313,20 @@ final class RgbPackedSkyColumnProcessor {
         resetChecks();
         rewrite();
         Arrays.fill(columnY, Integer.MIN_VALUE);
+        Arrays.fill(columnMinY, Integer.MAX_VALUE);
         var it = positions.iterator();
         while (it.hasNext()) {
             int p = it.nextInt(), y = p >> 8;
-            if (engine.heightContext.containsBlockY(y))
+            if (engine.heightContext.containsBlockY(y)) {
                 columnY[p & 255] = Math.max(columnY[p & 255], y);
+                columnMinY[p & 255] = Math.min(columnMinY[p & 255], y);
+            }
         }
         for (int col = 0; col < 256; col++)
             if (columnY[col] != Integer.MIN_VALUE) {
                 int x = cx << 4 | col & 15, z = cz << 4 | col >> 4;
                 direct(x, columnY[col], z, true, true);
-                decreaseColumn(x, z);
+                decreaseColumn(x, columnY[col], columnMinY[col], z, positions);
             }
         applyDelayed();
         it = positions.iterator();

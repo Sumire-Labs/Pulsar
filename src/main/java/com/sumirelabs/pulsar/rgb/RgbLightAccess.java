@@ -29,11 +29,20 @@ public final class RgbLightAccess {
         int scalar) {
         if (scalar >= 15)
             return PackedRgbLight.ALL_CHANNELS;
+        return withFilter(packedFilter(world, block, fluid, x, y, z), scalar);
+    }
+    /** Direction-independent part of {@link #packedAbsorption}; combine with {@link #withFilter}. */
+    public static int packedFilter(World world, IBlockState block, IBlockState fluid, int x, int y, int z) {
         int filter = PackedRgbLight.fromCompact(RgbStateProperties.filter(
             RgbContextualLightManager.properties(world, block, x, y, z)));
         if (fluid != null)
             filter = PackedRgbLight.packedMax(filter, PackedRgbLight.fromCompact(RgbStateProperties.filter(
                 RgbContextualLightManager.properties(world, fluid, x, y, z))));
+        return filter;
+    }
+    public static int withFilter(int filter, int scalar) {
+        if (scalar >= 15)
+            return PackedRgbLight.ALL_CHANNELS;
         return PackedRgbLight.packedMax(PackedRgbLight.pack(scalar, scalar, scalar), filter);
     }
     public static int emission(World world, IBlockState block, IBlockState fluid, int x, int y, int z,

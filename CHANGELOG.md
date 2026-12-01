@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   switching together (for example GregTech coils) could briefly look out of sync
   across chunk borders. Ready chunks now wait up to `chunkPacketGroupWaitTicks`
   (default 4) for touching chunks.
+- Reduce RGB chunk-edge checks by stopping as soon as a mismatch is certain and
+  reading block light filters once per block instead of once per face.
 - Reduce terrain mesh rebuild cost in Forge's `VertexLighterSmoothAo` by reusing
   sampled opacity and sharing corner occlusion checks between sky and block light.
 - Skip dynamic light lookups during rendering until the world receives its first
@@ -33,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lighting worker. Such a chunk and its neighbours were never sent to players until
   the area unloaded. Pulsar now relights it after 1, 2 and 4 seconds and, if it still
   fails, sends its best available light without saving it, like SuperNova.
+- RGB mode: keep skylight under stained glass at the filtered color all the way
+  down, as SuperNova does. Filtered channels used to fade by one level per block
+  below the glass, so rooms under colored glass roofs looked darker and more
+  saturated with depth. Water and other blocks that weaken sky still attenuate it.
 - Preserve sky and block light in empty sections when gameplay queries combine
   the two light levels and when the server sends a chunk to a client.
 - Send lit chunks at the edge of a player's view and refresh affected sections

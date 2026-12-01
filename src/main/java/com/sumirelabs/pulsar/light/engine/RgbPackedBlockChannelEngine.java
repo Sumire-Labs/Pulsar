@@ -41,15 +41,28 @@ final class RgbPackedBlockChannelEngine extends PackedRgbChannelEngine {
         IBlockState state = getBlockState(x, y, z);
         int info = lightInfoAt(state, x, y, z);
         int level = emission(state, x, y, z);
+        // Edge reconciliation only compares the result with expect. Once a channel exceeds it,
+        // the answer cannot match, because the level only grows.
+        if (PackedRgbLight.anyComponentGreater(level, expect))
+            return level;
+        int filter = -1;
         for (AxisDirection direction : AXIS_DIRECTIONS) {
             if (blocksSlabBoundary(info, state, direction.ordinal(), x, y, z))
                 continue;
             int nx = x + direction.x, ny = y + direction.y, nz = z + direction.z;
-            int candidate = PackedRgbLight.packedSubRGB(getLightLevel(nx, ny, nz),
-                absorption(info, state, direction.ordinal(), x, y, z));
+            int neighbour = getLightLevel(nx, ny, nz);
+            if (!PackedRgbLight.anyComponentGreater(neighbour, level))
+                continue; // Absorption only lowers it, so this face cannot raise any channel.
+            if (filter == -1)
+                filter = filter(state, x, y, z);
+            int candidate = PackedRgbLight.packedSubRGB(neighbour,
+                absorption(info, state, direction.ordinal(), filter));
             if (PackedRgbLight.anyComponentGreater(candidate, level)
-                && !blocksSourceFace(nx, ny, nz, direction.oppositeOrdinal, LightInfo.SIDED))
+                && !blocksSourceFace(nx, ny, nz, direction.oppositeOrdinal, LightInfo.SIDED)) {
                 level = PackedRgbLight.packedMax(level, candidate);
+                if (PackedRgbLight.anyComponentGreater(level, expect))
+                    return level;
+            }
         }
         return level;
     }

@@ -8,6 +8,7 @@ import java.util.Set;
 import com.sumirelabs.pulsar.rgb.PackedRgbLight;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
 
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 
@@ -58,10 +59,17 @@ final class RgbPackedSkyChannelEngine extends PackedRgbChannelEngine {
     void checkPackedEdges(Chunk chunk, int from, int to) {
         super.checkChunkEdges(chunk, from, to);
     }
+    // A decrease passing a tinted direct cell must restore it like a source; it is not 15,
+    // so the decrease does not keep it on its own.
+    @Override
+    protected int decreaseSource(IBlockState state, boolean air, int x, int y, int z) {
+        return columns.tintedDirectAt(x, y, z);
+    }
     @Override
     protected void checkBlock(int x, int y, int z) {
         int current = getLightLevel(x, y, z);
-        int sources = current & RgbPackedSkyColumnProcessor.fullMask(current);
+        // Stored full channels stay sources, as before; tinted direct sky is recognized from the column.
+        int sources = current & RgbPackedSkyColumnProcessor.fullMask(current) | columns.tintedDirectAt(x, y, z);
         setLightLevel(x, y, z, sources);
         if (sources != 0)
             appendToIncreaseQueue(entry(x, y, z, sources, ALL_DIRECTIONS_BITSET, FLAG_HAS_SIDED_TRANSPARENT_BLOCKS));
@@ -70,22 +78,32 @@ final class RgbPackedSkyChannelEngine extends PackedRgbChannelEngine {
     }
     @Override
     protected int calculateLightValue(int x, int y, int z, int expect) {
-        int level = expect & RgbPackedSkyColumnProcessor.fullMask(expect);
-        if (level == PackedRgbLight.ALL_CHANNELS)
+        int level = expect & RgbPackedSkyColumnProcessor.fullMask(expect) | columns.tintedDirectAt(x, y, z);
+        if (level == PackedRgbLight.ALL_CHANNELS || PackedRgbLight.anyComponentGreater(level, expect))
             return level;
         var state = getBlockState(x, y, z);
         int info = lightInfoAt(state, x, y, z);
+        int filter = -1;
         for (var direction : AXIS_DIRECTIONS) {
             if (blocksSlabBoundary(info, state, direction.ordinal(), x, y, z))
                 continue;
             int nx = x + direction.x, ny = y + direction.y, nz = z + direction.z, idx = section(nx, ny, nz);
             if (idx < 0 || idx >= nibbleCache.length)
                 continue;
-            int candidate = PackedRgbLight.packedSubRGB(getLightLevel(nx, ny, nz),
-                absorption(info, state, direction.ordinal(), x, y, z));
+            int neighbour = getLightLevel(nx, ny, nz);
+            if (!PackedRgbLight.anyComponentGreater(neighbour, level))
+                continue; // Absorption only lowers it, so this face cannot raise any channel.
+            if (filter == -1)
+                filter = filter(state, x, y, z);
+            int candidate = PackedRgbLight.packedSubRGB(neighbour,
+                absorption(info, state, direction.ordinal(), filter));
             if (PackedRgbLight.anyComponentGreater(candidate, level)
-                && !blocksSourceFace(nx, ny, nz, direction.oppositeOrdinal, LightInfo.SIDED))
+                && !blocksSourceFace(nx, ny, nz, direction.oppositeOrdinal, LightInfo.SIDED)) {
                 level = PackedRgbLight.packedMax(level, candidate);
+                // Edge reconciliation only compares with expect; a higher channel already differs.
+                if (PackedRgbLight.anyComponentGreater(level, expect))
+                    return level;
+            }
         }
         return level;
     }

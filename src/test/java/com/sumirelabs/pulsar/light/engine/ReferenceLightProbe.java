@@ -134,7 +134,45 @@ public final class ReferenceLightProbe {
             changeColumn(engine, section, 14, Blocks.STONE, white, 0, 0);
             changeColumn(engine, section, 14, Blocks.AIR, white, 12, 11);
             changeColumn(engine, section, 13, Blocks.AIR, white, 15, 15);
+            if (fixture.packed)
+                verifyTintedColumn(engine, section);
         }
+    }
+
+    // SuperNova keeps a filtered sky column at its reduced color down to the floor.
+    private static void verifyTintedColumn(PulsarEngine engine, ExtendedBlockStorage section) throws Exception {
+        var red = Blocks.STAINED_GLASS.getStateFromMeta(EnumDyeColor.RED.getMetadata());
+        int filter = com.sumirelabs.pulsar.rgb.RgbLightAccess.packedFilter(null, red, null, 8, 14, 8);
+        int tint = com.sumirelabs.pulsar.rgb.PackedRgbLight.packedSubRGB(0x0F0F0F, filter);
+        if (tint == 0x0F0F0F || (tint & 0x0F0000) != 0x0F0000)
+            throw new AssertionError("Red glass should filter only green and blue: " + Integer.toHexString(tint));
+        section.set(8, 14, 8, red);
+        change(engine, 14);
+        for (int y : new int[]{14, 13, 8, 1})
+            if (engine.getLightLevel(8, y, 8) != tint)
+                throw new AssertionError("Tinted sky faded at y=" + y + ": "
+                    + Integer.toHexString(engine.getLightLevel(8, y, 8)) + " expected " + Integer.toHexString(tint));
+        // Water still attenuates through the shared BFS below the tinted column.
+        section.set(8, 10, 8, Blocks.WATER.getDefaultState());
+        change(engine, 10);
+        if (engine.getLightLevel(8, 11, 8) != tint || engine.getLightLevel(8, 9, 8) == tint
+            || engine.getLightLevel(8, 9, 8) == 0)
+            throw new AssertionError("Water below tinted sky: " + Integer.toHexString(engine.getLightLevel(8, 9, 8)));
+        section.set(8, 10, 8, Blocks.AIR.getDefaultState());
+        change(engine, 10);
+        section.set(8, 14, 8, Blocks.STONE.getDefaultState());
+        change(engine, 14);
+        if (engine.getLightLevel(8, 13, 8) != 0 || engine.getLightLevel(8, 1, 8) != 0)
+            throw new AssertionError("Roofed column kept tinted sky");
+        section.set(8, 14, 8, Blocks.AIR.getDefaultState());
+        change(engine, 14);
+        if (engine.getLightLevel(8, 13, 8) != 0x0F0F0F || engine.getLightLevel(8, 1, 8) != 0x0F0F0F)
+            throw new AssertionError("Open column did not return to white sky");
+    }
+
+    private static void change(PulsarEngine engine, int y) {
+        engine.processBlockPositionChanges(null, 0, 0,
+            new it.unimi.dsi.fastutil.ints.IntOpenHashSet(new int[]{y << 8 | 8 << 4 | 8}));
     }
 
     private static void changeColumn(PulsarEngine engine, ExtendedBlockStorage section, int y, Block block,

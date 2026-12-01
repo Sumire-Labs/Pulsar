@@ -130,6 +130,13 @@ abstract class PackedRgbChannelEngine extends PulsarEngine implements PackedRgbO
         return RgbLightAccess.packedAbsorption(world, state, fluid(x, y, z), x, y, z,
             LightInfo.absorption(info, state, dir));
     }
+    /** Direction-independent filter for {@link #absorption(int, IBlockState, int, int)} in multi-face loops. */
+    protected final int filter(IBlockState state, int x, int y, int z) {
+        return RgbLightAccess.packedFilter(world, state, fluid(x, y, z), x, y, z);
+    }
+    protected static int absorption(int info, IBlockState state, int dir, int filter) {
+        return RgbLightAccess.withFilter(filter, LightInfo.absorption(info, state, dir));
+    }
     protected static long sided(int info) {
         return (info & LightInfo.SIDED) != 0 ? FLAG_HAS_SIDED_TRANSPARENT_BLOCKS : 0;
     }
@@ -143,6 +150,10 @@ abstract class PackedRgbChannelEngine extends PulsarEngine implements PackedRgbO
         return LightInfo.faceBits(lightInfoAt(getBlockState(x, y, z), x, y, z));
     }
     protected void beforePropagation(int x, int y, int z) {}
+    /** Light a cell emits on its own, re-seeded when a decrease clears it. */
+    protected int decreaseSource(IBlockState state, boolean air, int x, int y, int z) {
+        return air ? 0 : emission(state, x, y, z);
+    }
     @Override
     protected void performLightIncrease() {
         int read = 0, length = increaseQueueInitialLength;
@@ -231,7 +242,7 @@ abstract class PackedRgbChannelEngine extends PulsarEngine implements PackedRgbO
                 int kept = current & keptMask;
                 if (kept != current)
                     rgb.writeChanged(idx, local, kept);
-                int source = air || keptMask == PackedRgbLight.ALL_CHANNELS ? 0 : emission(state, nx, ny, nz);
+                int source = keptMask == PackedRgbLight.ALL_CHANNELS ? 0 : decreaseSource(state, air, nx, ny, nz);
                 int seed = PackedRgbLight.packedMax(kept, source);
                 if (seed != 0)
                     appendToIncreaseQueue(entry(nx, ny, nz, seed, ALL_DIRECTIONS_BITSET,
