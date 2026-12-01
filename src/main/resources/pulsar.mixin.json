@@ -61,6 +61,7 @@
     "MixinRgbBuffer",
     "MixinRgbChunkRead",
     "MixinRgbBlockRenderer",
+    "MixinRgbCclBlockRenderer",
     "MixinRgbCeleritasRenderer",
     "MixinBlockModelRendererLight",
     "MixinSmoothLightOcclusion",

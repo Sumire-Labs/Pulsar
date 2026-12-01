@@ -37,3 +37,14 @@ This checks one fixed view after the image settles. The headless packet tests,
 GPU shader tests, and this play test exercise different parts of the lighting
 path. The play test does not measure frame rate or the number of intermediate
 frames before a mesh update.
+
+## GregTech / CodeChickenLib tint check (single player)
+
+Install the Pulsar JAR and `pulsar-play-test.jar` in a Cleanroom client with
+GregTech CEu (any pack, e.g. Supersymmetry), set Pulsar to `RGB`, and add
+`-Dpulsar.playTestCcl=true` to the client JVM. At the title screen the observer
+creates the save `pulsar-ccl-tint` (replacing it), builds a closed room where
+the player settles, and places a stone wall with an LV hull beside it. It
+measures both faces under glowstone, then under a sea lantern, and prints
+`PULSAR_CCL_PASS` when the machine takes the same color as the stone under each
+light. Screenshots `pulsar-ccl-warm.png` and `pulsar-ccl-cool.png` are saved.

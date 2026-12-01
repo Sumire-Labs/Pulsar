@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "minVersion": "0.8.7",
+  "compatibilityLevel": "JAVA_25",
+  "plugin": "com.sumirelabs.pulsar.core.RgbMixinSelection",
+  "package": "com.sumirelabs.pulsar.mixin",
+  "mixins": [
+    "MixinRgbBuffer", "MixinRgbDynamicBuffer", "MixinRgbBlockRenderer", "MixinRgbCclBlockRenderer"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

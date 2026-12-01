@@ -70,6 +70,10 @@ public final class CornerLightTweaker implements ITweaker {
             Mixins.addConfiguration("pulsar-celeritas-worldslice-test.mixins.json");
             return;
         }
+        if (Boolean.getBoolean("pulsar.cclRenderProbe")) {
+            Mixins.addConfiguration("pulsar-ccl-render-test.mixins.json");
+            return;
+        }
         if (Boolean.getBoolean("pulsar.multipartProbe")) {
             Mixins.addConfiguration("pulsar-multipart-test.mixins.json");
             return;
@@ -122,6 +126,8 @@ public final class CornerLightTweaker implements ITweaker {
             return "com.sumirelabs.pulsar.rgb.FbpRgbProbe";
         if (Boolean.getBoolean("issue20.worldSlice"))
             return "com.sumirelabs.pulsar.light.nativeprobe.CeleritasWorldSliceProbe";
+        if (Boolean.getBoolean("pulsar.cclRenderProbe"))
+            return "com.sumirelabs.pulsar.rgb.CclRenderTintProbe";
         if (Boolean.getBoolean("pulsar.multipartProbe"))
             return "com.sumirelabs.pulsar.light.MultipartLightProbe";
         if (Boolean.getBoolean("pulsar.paletteProbe"))
