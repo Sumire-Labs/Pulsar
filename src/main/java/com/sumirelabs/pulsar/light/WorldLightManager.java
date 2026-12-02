@@ -344,7 +344,10 @@ public final class WorldLightManager {
         final Boolean[] emptySections, final boolean sky) {
         if (queue == null)
             return;
-        if (this.world.isRemote)
+        // Packet sky light can be newer than the light that neighbours derived across the seam:
+        // the blocks that changed it arrive inside the packet, never as client block changes.
+        // Check the seams as for a restored server chunk. Block light reconciles packets itself.
+        if (this.world.isRemote && !sky)
             queue.queueChunkLoadInit(cx, cz, chunk, emptySections);
         else
             queue.queueRestoredChunk(cx, cz, chunk, emptySections, sky);

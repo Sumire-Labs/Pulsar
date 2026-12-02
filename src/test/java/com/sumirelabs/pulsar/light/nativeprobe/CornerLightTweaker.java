@@ -86,6 +86,8 @@ public final class CornerLightTweaker implements ITweaker {
             Mixins.addConfiguration("pulsar-optifine-test.mixins.json");
             return;
         }
+        if (Boolean.getBoolean("pulsar.skyBatch"))
+            Mixins.addConfiguration("pulsar-region-test.mixins.json");
         if (Boolean.getBoolean("pulsar.region")) {
             Mixins.addConfiguration("pulsar-region-test.mixins.json");
             if (Boolean.getBoolean("pulsar.region.audit"))
@@ -134,6 +136,8 @@ public final class CornerLightTweaker implements ITweaker {
             return "com.sumirelabs.pulsar.rgb.RgbPaletteCacheProbe";
         if (Boolean.getBoolean("issue26.probe"))
             return "com.sumirelabs.pulsar.light.nativeprobe.OptifineRendererProbe";
+        if (Boolean.getBoolean("pulsar.skyBatch"))
+            return "com.sumirelabs.pulsar.light.SkyBatchProbe";
         if (Boolean.getBoolean("pulsar.region"))
             return "com.sumirelabs.pulsar.light.RegionExclusionProbe";
         if (Boolean.getBoolean("issue24.packet"))
