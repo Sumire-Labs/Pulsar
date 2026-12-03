@@ -44,7 +44,16 @@ Install the Pulsar JAR and `pulsar-play-test.jar` in a Cleanroom client with
 GregTech CEu (any pack, e.g. Supersymmetry), set Pulsar to `RGB`, and add
 `-Dpulsar.playTestCcl=true` to the client JVM. At the title screen the observer
 creates the save `pulsar-ccl-tint` (replacing it), builds a closed room where
-the player settles, and places a stone wall with an LV hull beside it. It
-measures both faces under glowstone, then under a sea lantern, and prints
-`PULSAR_CCL_PASS` when the machine takes the same color as the stone under each
-light. Screenshots `pulsar-ccl-warm.png` and `pulsar-ccl-cool.png` are saved.
+the player settles, and sets a row of GregTech blocks into the stone wall:
+single machines, multiblock controllers and casings, a fluid pipe and a cable.
+Each is measured against the stone directly above it under glowstone, then
+under a sea lantern. Because a pixel is texture times light, the observer
+compares how far each channel moves between the two lights rather than the
+colors themselves, so orange bronze textures are judged fairly. It prints one
+`PULSAR_CCL_RESULT` line per block and `PULSAR_CCL_PASS` when every block
+follows the stone. Screenshots `pulsar-ccl-warm.png` and `pulsar-ccl-cool.png`
+are saved.
+
+Adding `-Dpulsar.playTestCclScene=true` instead builds a torch-lit sandstone
+cellar of GregTech machines, two multiblocks, pipes and cables, and saves one
+screenshot, `pulsar-ccl-scene.png`, for comparing builds by eye.
