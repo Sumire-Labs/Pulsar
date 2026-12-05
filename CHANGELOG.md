@@ -5,7 +5,7 @@ All notable changes to Pulsar are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.6-beta] - 2026-12-06 - It’s five days late, but happy birthday! Patches for various performance improvements and bug fixes
 
 ### Changed
 
@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reading block light filters once per block instead of once per face.
 - Reduce terrain mesh rebuild cost in Forge's `VertexLighterSmoothAo` by reusing
   sampled opacity and sharing corner occlusion checks between sky and block light.
+  Partial-block face checks now run once per face instead of once per vertex.
+- Reduce allocation when reading chunk light. `Chunk.getLightFor` and
+  `getLightSubtracted` no longer create a callback object on every call.
 - Skip dynamic light lookups during rendering until the world receives its first
   dynamic light source, reducing terrain rebuild cost when Dynamic Lights are off.
 - Spread initial gameplay-light synchronization for SCALAR clients on RGB_MAX
@@ -43,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the two light levels and when the server sends a chunk to a client.
 - Send lit chunks at the edge of a player's view and refresh affected sections
   when a neighbouring chunk later changes their light.
+- Prevent stale sky light across chunk borders on the client after a section
+  update. Sky light received in a section packet now also checks the borders with
+  neighbouring chunks, as restored server chunks already did.
 - Preserve light updates from block edits made during initial lighting, and
   filter the current tick's mob spawn candidates for pending lighting.
 - Respect the open and closed faces of blocks implementing `FaceLightOcclusion`
