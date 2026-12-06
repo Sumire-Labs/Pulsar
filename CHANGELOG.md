@@ -54,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Respect the open and closed faces of blocks implementing `FaceLightOcclusion`
   in SCALAR and RGB. Existing chunks rebuild older cached lighting when loaded.
 - Include empty columns when computing a chunk's minimum height.
+- Fix chunks left without tile entities, entities or light when another mod's
+  thread loads them, for example Distant Horizons reading Immersive Engineering
+  blocks next to an unloaded chunk. Pulsar threw `Light samples require the world
+  thread` and aborted the chunk load; it now finishes its part on the world thread.
 
 ## [0.7.5-beta]
 

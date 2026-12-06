@@ -35,6 +35,7 @@ import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.EnumSkyBlock;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
@@ -223,6 +224,51 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
      */
     @Inject(method = "onLoad", at = @At("HEAD"), require = 0)
     private void pulsar$onLoad(final CallbackInfo ci) {
+        // PlayerChunkMapEntry performs the real Pulsar readiness gate. Keep
+        // vanilla from refusing the chunk before asynchronous lighting starts.
+        this.isLightPopulated = true;
+        final WorldLightManager manager = ((PulsarWorld) this.world).pulsar$getLightManager();
+        if (manager != null && !this.world.isRemote && !manager.contextualLight().isOwnerThread()
+            && this.world instanceof WorldServer server) {
+            // Another mod's thread loaded this chunk (e.g. Distant Horizons reading block states through
+            // a neighbour lookup). Failing here would abort Chunk.onLoad and leave the chunk loaded without
+            // its tile entities or light, so hand the Pulsar part to the world thread instead.
+            final Chunk self = (Chunk) (Object) this;
+            server.addScheduledTask(() -> {
+                if (server.getChunkProvider().getLoadedChunk(this.x, this.z) == self)
+                    this.pulsar$loadLight(manager);
+            });
+            return;
+        }
+        if (manager != null)
+            this.pulsar$loadLight(manager);
+        else
+            this.pulsar$prepareLoadedLight();
+    }
+
+    @Unique
+    private void pulsar$loadLight(final WorldLightManager manager) {
+        final Chunk self = (Chunk) (Object) this;
+        this.pulsar$prepareLoadedLight();
+        manager.registerChunk(self);
+
+        if (this.world.isRemote) {
+            // Client onLoad precedes packet section deserialization; onRead
+            // performs the import and queueing once storage exists.
+            return;
+        }
+
+        if (this.pulsar$savedLightValid) {
+            this.pulsar$syncLightToVanilla();
+            this.pulsar$lightReady = true;
+            manager.queueChunkLoadInit(this.x, this.z, self, PulsarEngine.getEmptySectionsForChunk(self));
+        } else {
+            manager.queueChunkLight(this.x, this.z, self);
+        }
+    }
+
+    @Unique
+    private void pulsar$prepareLoadedLight() {
         final Chunk self = (Chunk) (Object) this;
         // Disk I/O can finish before a palette reload but register the chunk afterward.
         if (!this.world.isRemote && com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled()
@@ -249,30 +295,6 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
                     this.pulsar$getHeightContext(), this.pulsar$skyNibbles,
                     this.getBlockStorageArray(), false);
             }
-        }
-
-        // PlayerChunkMapEntry performs the real Pulsar readiness gate. Keep
-        // vanilla from refusing the chunk before asynchronous lighting starts.
-        this.isLightPopulated = true;
-
-        final WorldLightManager manager = ((PulsarWorld) this.world).pulsar$getLightManager();
-        if (manager == null) {
-            return;
-        }
-        manager.registerChunk(self);
-
-        if (this.world.isRemote) {
-            // Client onLoad precedes packet section deserialization; onRead
-            // performs the import and queueing once storage exists.
-            return;
-        }
-
-        if (this.pulsar$savedLightValid) {
-            this.pulsar$syncLightToVanilla();
-            this.pulsar$lightReady = true;
-            manager.queueChunkLoadInit(this.x, this.z, self, PulsarEngine.getEmptySectionsForChunk(self));
-        } else {
-            manager.queueChunkLight(this.x, this.z, self);
         }
     }
 

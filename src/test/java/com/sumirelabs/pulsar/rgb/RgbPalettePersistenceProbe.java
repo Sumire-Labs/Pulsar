@@ -119,7 +119,8 @@ public final class RgbPalettePersistenceProbe {
         require(((PulsarChunk) (Object) loaded).pulsar$hasSavedLightValid(), "Stable cache load failed");
         advance();
         for (var method : Chunk.class.getDeclaredMethods())
-            if (method.getName().contains("pulsar$onLoad")) {
+            if (method.getName().contains("pulsar$onLoad") && !method.getName().startsWith("lambda$")
+                && method.getParameterCount() == 1) {
                 method.setAccessible(true);
                 method.invoke(loaded, new CallbackInfo("onLoad", false));
             }
