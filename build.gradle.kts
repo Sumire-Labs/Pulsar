@@ -1,5 +1,4 @@
 // Development scaffold: Sumire-Labs/CleanroomDevEnv 6b24e5c (MIT).
-// See licenses/CleanroomDevEnv-MIT.txt.
 import com.diffplug.gradle.spotless.SpotlessExtension
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import groovy.json.JsonOutput
@@ -157,7 +156,6 @@ tasks.processResources {
 tasks.withType<JavaCompile>().configureEach { options.encoding = "UTF-8" }
 tasks.withType<Jar>().configureEach {
     from("LICENSE.md") { into("META-INF") }
-    from("licenses/CleanroomDevEnv-MIT.txt") { into("META-INF") }
     if (name == "jar" || name == "shadowJar") {
         val embeddedFiles = containedFiles
         doFirst {
