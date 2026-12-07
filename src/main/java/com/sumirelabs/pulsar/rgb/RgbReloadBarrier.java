@@ -13,7 +13,8 @@ import java.util.function.BooleanSupplier;
 /** One read lease per RGB task, never per cell. Reload waits off the world thread. */
 public final class RgbReloadBarrier {
 
-    private static final ReentrantReadWriteLock GATE = new ReentrantReadWriteLock(true);
+    // Nonfair for the same reason as WorldLightManager.lightingGate: a fair lock slows every other lock in the JVM.
+    private static final ReentrantReadWriteLock GATE = new ReentrantReadWriteLock();
     private static final AtomicBoolean PENDING = new AtomicBoolean();
     private static final ExecutorService RELOAD = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "Pulsar-PaletteReload");

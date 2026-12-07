@@ -54,7 +54,10 @@ public final class WorldLightManager {
         thread.setDaemon(true);
         return thread;
     });
-    private final ReentrantReadWriteLock lightingGate = new ReentrantReadWriteLock(true);
+    // Nonfair on purpose: a fair ReentrantReadWriteLock anywhere in the JVM makes the shared lock code slower for
+    // every other one, including vanilla's EntityDataManager read on each entity update. A queued writer still
+    // stops new readers, so range relights are not starved.
+    private final ReentrantReadWriteLock lightingGate = new ReentrantReadWriteLock();
 
     private boolean blockFirstClientTick;
     private final ClientRenderUpdates<Chunk> clientRenderUpdates = new ClientRenderUpdates<>();
@@ -489,7 +492,11 @@ public final class WorldLightManager {
         if (chunk == null || !((PulsarChunk) chunk).pulsar$isLightReady())
             return false;
         // Propagation from a neighboring task can also write this chunk's nibbles.
-        return !this.hasPendingLightWorkNear(cx, cz) && !this.hasFailedLightWorkNear(cx, cz);
+        for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+                if (this.hasPendingOrFailedLightWork(cx + dx, cz + dz))
+                    return false;
+        return true;
     }
 
     /** Initial and restored seam jobs own the baseline. Later ordinary edits have independent publications. */
@@ -574,11 +581,37 @@ public final class WorldLightManager {
     public boolean shouldGroupChunkPacket(final int cx, final int cz) {
         if (this.releasingChunkPackets || PulsarConfig.performance.chunkPacketGroupWaitTicks <= 0)
             return false;
-        for (int dz = -1; dz <= 1; dz++)
-            for (int dx = -1; dx <= 1; dx++)
-                if (this.getLoadedChunk(cx + dx, cz + dz) != null && !this.canSendUpdatedChunkLight(cx + dx, cz + dz))
+        // Same answer as canSendUpdatedChunkLight on each loaded touching chunk, but the 3x3 windows overlap
+        // inside one 5x5 area, so each of its chunks is checked for pending or failed work at most once.
+        int checked = 0;
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                final Chunk chunk = this.getLoadedChunk(cx + dx, cz + dz);
+                if (chunk == null)
+                    continue;
+                if (!((PulsarChunk) chunk).pulsar$isLightReady())
                     return true;
+                for (int ez = dz - 1; ez <= dz + 1; ez++) {
+                    for (int ex = dx - 1; ex <= dx + 1; ex++) {
+                        final int bit = 1 << ((ez + 2) * 5 + ex + 2);
+                        if ((checked & bit) != 0)
+                            continue;
+                        checked |= bit;
+                        if (this.hasPendingOrFailedLightWork(cx + ex, cz + ez))
+                            return true;
+                    }
+                }
+            }
+        }
         return false;
+    }
+
+    private boolean hasPendingOrFailedLightWork(final int cx, final int cz) {
+        final long key = CoordinateUtils.getChunkKey(cx, cz);
+        return this.contextualLight.hasPending(cx, cz)
+            || this.rgbContextualLight != null && this.rgbContextualLight.hasPending(cx, cz)
+            || this.getPendingWorkFutureAt(key) != null
+            || this.initialLighting.hasFailed(key);
     }
 
     /** PlayerChunkMap clears its changed-entry set after update(), so it cannot own retries. */
