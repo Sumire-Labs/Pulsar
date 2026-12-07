@@ -32,17 +32,26 @@ public final class DynamicLights {
             t.setDaemon(true);
             return t;
         });
-    private static final class Source {
+    static final class Source {
 
         BlockPos pos;
         int emission;
         long sampled = -100;
         long revision;
         boolean dirty = true;
+        boolean player;
         CompletableFuture<DynamicLightField> pending;
         DynamicLightField field;
 
     }
+    /**
+     * Capture order. Only two captures run per tick, so a plain oldest-first rotation made every source wait its turn
+     * behind the stationary refreshes of all the others: with a few dozen dropped items loaded anywhere in the world, a
+     * player's held torch was re-captured about once a second and blinked when flying. Moved sources go first, players
+     * before other moved sources; stationary refreshes share what remains, oldest first.
+     */
+    static final Comparator<Source> SCHEDULE = Comparator.<Source>comparingInt(source -> source.dirty ? 0 : 1)
+        .thenComparingInt(source -> source.player ? 0 : 1).thenComparingLong(source -> source.sampled);
     private static final class State {
 
         final Map<Integer, Source> sources = new LinkedHashMap<>();
@@ -132,6 +141,7 @@ public final class DynamicLights {
                 if (emission == 0)
                     continue;
                 changed |= track(state, present, player.getEntityId(), pos, emission);
+                state.sources.get(player.getEntityId()).player = true;
             }
         // Loaded drops and burning mobs share the same bounded propagation budget.
         // Use their physical center, not client-only item bobbing or flame animation.
@@ -187,9 +197,8 @@ public final class DynamicLights {
             it.remove();
             changed = true;
         }
-        // Oldest-first scheduling shares the capture budget between held and dropped sources.
         var scheduled = new ArrayList<>(state.sources.values());
-        scheduled.sort(Comparator.comparingLong(source -> source.sampled));
+        scheduled.sort(SCHEDULE);
         int captures = 0;
         long deadline = System.nanoTime() + 2_000_000L;
         for (Source source : scheduled) {
@@ -239,9 +248,9 @@ public final class DynamicLights {
         if (pos.equals(source.pos) && source.emission == emission)
             return false;
         boolean emissionChanged = source.emission != emission;
-        boolean remove = source.pos != null && source.pos.distanceSq(pos) > 64
-            || source.field != null && (Math.abs(source.field.x - pos.getX())
-                + Math.abs(source.field.y - pos.getY()) + Math.abs(source.field.z - pos.getZ()) > 8);
+        // Only a teleport drops the field. A fast source merely outruns its field; turning that field off until
+        // the replacement arrives made moving lights blink, and clients already clamp how far they drag it.
+        boolean remove = source.pos != null && source.pos.distanceSq(pos) > 64;
         source.pos = pos;
         source.emission = emission;
         source.dirty = true;

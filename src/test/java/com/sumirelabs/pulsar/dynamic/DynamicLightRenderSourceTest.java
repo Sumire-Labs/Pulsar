@@ -32,6 +32,15 @@ class DynamicLightRenderSourceTest {
         assertTrue(DynamicLightRenderSource.at(f, .7, .5, .5).movedFrom(source));
     }
     @Test
+    void fastSourceStopsAtTheMaskEdgeInsteadOfSnappingBack() {
+        var f = field();
+        var outrun = DynamicLightRenderSource.at(f, .5 + 10, .5, .5);
+        assertEquals(.5 + DynamicLightField.MAX_RENDER_OFFSET, outrun.x(), 1e-9);
+        assertEquals(.5, outrun.y(), 1e-9);
+        var within = DynamicLightRenderSource.at(f, .5 + 3, .5, .5);
+        assertEquals(3.5, within.x(), 1e-9);
+    }
+    @Test
     void absorbedChannelsRemainAbsentInTheLightContribution() {
         var f = field();
         short[] loss = new short[f.size() * 4];
