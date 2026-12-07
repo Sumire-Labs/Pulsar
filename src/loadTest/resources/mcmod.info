@@ -1,0 +1,10 @@
+[
+  {
+    "modid": "pulsar_load_test",
+    "name": "Pulsar load test",
+    "description": "Headless dedicated-server load driver for Pulsar development.",
+    "version": "1",
+    "mcversion": "1.12.2",
+    "authorList": ["Sumire Labs"]
+  }
+]

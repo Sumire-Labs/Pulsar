@@ -185,6 +185,9 @@ if (providers.gradleProperty("pulsarPlayTest").orElse("false").get().toBoolean()
     apply(from = "gradle/scripts/playtest.gradle")
 }
 apply(from = "gradle/scripts/runs.gradle.kts")
+if (providers.gradleProperty("pulsarLoadTest").orElse("false").get().toBoolean()) {
+    apply(from = "gradle/scripts/loadtest.gradle")
+}
 if (spotlessEnabled) {
     apply(plugin = "com.diffplug.spotless")
     configure<SpotlessExtension> {

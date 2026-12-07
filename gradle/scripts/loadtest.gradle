@@ -1,0 +1,81 @@
+// Headless dedicated-server load test. Enable with -PpulsarLoadTest=true.
+// -PpulsarLoadBaseline=true runs the same server and driver without Pulsar.
+// -PpulsarLoadArgs="-Dpulsar.loadTest.scenario=fly ..." passes driver settings.
+// -PpulsarLoadJfr=<file> records a JFR profile of the run.
+// The driver jar is installed in run/server/mods and stays inert without -Dpulsar.loadTest=true.
+def loadTest = sourceSets.create('loadTest') {
+    compileClasspath = sourceSets.main.compileClasspath
+}
+tasks.named(loadTest.compileJavaTaskName) {
+    sourceCompatibility = targetCompatibility = JavaVersion.VERSION_25
+}
+def loadJar = tasks.register('loadTestJar', Jar) {
+    from(loadTest.output)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    archiveFileName.set('pulsar-load-test.jar')
+    destinationDirectory.set(layout.buildDirectory.dir('intermediates/loadtest'))
+}
+
+def baseline = providers.gradleProperty('pulsarLoadBaseline').orElse('false').get().toBoolean()
+def loadArgs = providers.gradleProperty('pulsarLoadArgs').orElse('').get().trim()
+def jfr = providers.gradleProperty('pulsarLoadJfr').orElse('').get().trim()
+def mainOutput = sourceSets.main.output
+def modsDir = layout.projectDirectory.dir('run/server/mods').asFile
+// -PpulsarLoadKeepWorld=true uses run/server/world as it was left by the previous run.
+def keepWorld = providers.gradleProperty('pulsarLoadKeepWorld').orElse('false').get().toBoolean()
+def universesDir = layout.buildDirectory.dir('loadtest/worlds').get().asFile
+def jarFile = loadJar.flatMap { it.archiveFile }
+
+tasks.named('runServer') {
+    dependsOn(loadJar)
+    doFirst {
+        modsDir.mkdirs()
+        java.nio.file.Files.copy(jarFile.get().asFile.toPath(), new File(modsDir, 'pulsar-load-test.jar').toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        // Saved chunks and entities from an earlier run would change the work measured, so each run generates
+        // its world from the fixed seed in server.properties inside a new, empty directory.
+        if (!keepWorld) {
+            def universe = new File(universesDir, Long.toString(System.currentTimeMillis()))
+            universe.mkdirs()
+            args('--universe', universe.absolutePath)
+        }
+        if (baseline) {
+            def excluded = mainOutput.files
+            classpath = classpath.filter { !excluded.contains(it) }
+            def props = new LinkedHashMap(systemProperties)
+            props.remove('crl.dev.mixin')
+            props.remove('fml.coreMods.load')
+            systemProperties = props
+        }
+        jvmArgs('-Dpulsar.loadTest=true', '-Xms4G', '-Xmx4G')
+        if (!loadArgs.isEmpty())
+            jvmArgs(loadArgs.split(/\s+/))
+        if (!jfr.isEmpty())
+            jvmArgs("-XX:StartFlightRecording=filename=${jfr},settings=profile,dumponexit=true")
+        args('nogui')
+    }
+}
+
+// -PpulsarLoadClient=true connects a development client to a running load-test
+// server (scenario=toggle) and records client-side light lag.
+def clientModsDir = layout.projectDirectory.dir('run/client/mods').asFile
+tasks.named('runClient') {
+    dependsOn(loadJar)
+    doFirst {
+        if (baseline) {
+            def excluded = mainOutput.files
+            classpath = classpath.filter { !excluded.contains(it) }
+            def props = new LinkedHashMap(systemProperties)
+            props.remove("crl.dev.mixin")
+            props.remove("fml.coreMods.load")
+            systemProperties = props
+        }
+        clientModsDir.mkdirs()
+        java.nio.file.Files.copy(jarFile.get().asFile.toPath(), new File(clientModsDir, 'pulsar-load-test.jar').toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        jvmArgs('-Dpulsar.loadTest=true')
+        if (!loadArgs.isEmpty())
+            jvmArgs(loadArgs.split(/\s+/))
+        args('--server', '127.0.0.1', '--port', '25565')
+    }
+}
