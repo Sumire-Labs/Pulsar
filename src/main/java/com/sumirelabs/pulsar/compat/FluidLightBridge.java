@@ -29,10 +29,11 @@ import git.jbredwards.fluidlogged_api.api.util.FluidState;
  * guarded by {@link #LOADED}, so this class is safe to load when the mod is
  * absent (same pattern Alfheim ships).
  *
- * <p>Threading: worker-side reads land on Fluidlogged's plain
- * {@code FluidState[256]} layers — reference reads are atomic, and any
- * concurrent fluidlog fires {@code world.checkLight}, which re-schedules the
- * engine; transient staleness self-heals exactly like live nibble reads.
+ * <p>Threading: worker-side reads land on Fluidlogged's unsynchronized
+ * layers. Any concurrent fluidlog fires {@code world.checkLight}, which
+ * re-schedules the engine, so transient staleness self-heals like live nibble
+ * reads; a read torn by a layer resize is retried and otherwise counts as no
+ * fluid (see {@code workerFluidAt}).
  */
 public final class FluidLightBridge {
 
@@ -111,10 +112,7 @@ public final class FluidLightBridge {
      */
     public static int merge(final int info, final Object capability, final int x, final int y, final int z,
         final IBlockAccess access, final BlockPos.MutableBlockPos lookupPos) {
-        final IFluidStateContainer container = ((IFluidStateCapability) capability).getContainer(y);
-        if (container == null)
-            return info;
-        final FluidState fluid = container.getFluidState(x, y, z, FluidState.EMPTY);
+        final FluidState fluid = workerFluidAt((IFluidStateCapability) capability, x, y, z);
         if (fluid.isEmpty()) {
             return info;
         }
@@ -132,11 +130,32 @@ public final class FluidLightBridge {
     public static IBlockState rgbState(final Object capability, final int x, final int y, final int z) {
         if (!LOADED || capability == null)
             return null;
-        final IFluidStateContainer container = ((IFluidStateCapability) capability).getContainer(y);
-        if (container == null)
-            return null;
-        final FluidState fluid = container.getFluidState(x, y, z, FluidState.EMPTY);
+        final FluidState fluid = workerFluidAt((IFluidStateCapability) capability, x, y, z);
         return fluid.isEmpty() ? null : fluid.getState();
+    }
+
+    /**
+     * Worker-side read of a capability the world thread may be mutating. Fluidlogged's vanilla container moves
+     * {@code lowestYPos} before it replaces {@code layers}, so a racing read can index a missing layer (NPE),
+     * fall outside the array, or see a null entry instead of the default. Such a read is retried, then treated
+     * as no fluid: the write that caused it queues its own light check, which reads the settled state.
+     */
+    private static FluidState workerFluidAt(final IFluidStateCapability capability, final int x, final int y,
+        final int z) {
+        for (int attempt = 0; attempt < 4; attempt++) {
+            try {
+                final IFluidStateContainer container = capability.getContainer(y);
+                if (container == null)
+                    return FluidState.EMPTY;
+                final FluidState fluid = container.getFluidState(x, y, z, FluidState.EMPTY);
+                if (fluid != null)
+                    return fluid;
+            } catch (final NullPointerException | IndexOutOfBoundsException racingWrite) {
+                // Retry below.
+            }
+            Thread.onSpinWait();
+        }
+        return FluidState.EMPTY;
     }
 
     /**
