@@ -143,6 +143,7 @@ public final class DynamicLightProbe {
             new net.minecraft.world.storage.WorldInfo(new net.minecraft.nbt.NBTTagCompound()));
         set(World.class, world, "playerEntities", new ArrayList<>());
         set(World.class, world, "loadedEntityList", new ArrayList<>());
+        set(World.class, world, "weatherEffects", new ArrayList<>());
         world.chunks = inert(Provider.class);
         world.chunks.loaded = new HashMap<>();
         world.chunks.owner = Thread.currentThread();
@@ -464,6 +465,44 @@ public final class DynamicLightProbe {
         options.blockEntityLightSources = false;
         manager.tick(tick);
         check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Piston toggle retained light");
+        world.loadedTileEntityList.clear();
+
+        var blaze = new net.minecraft.entity.monster.EntityBlaze(world);
+        blaze.setEntityId(702);
+        blaze.setPosition(20.5, 72, 8.5);
+        world.loadedEntityList.add(blaze);
+        awaitLight(world, manager, tick, pos, 10);
+        world.loadedEntityList.clear();
+        manager.tick(tick);
+        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Removed blaze retained light");
+
+        var holder = new net.minecraft.entity.monster.EntityZombie(world);
+        holder.setEntityId(703);
+        holder.setPosition(20.5, 72, 8.5);
+        holder.setHeldItem(net.minecraft.util.EnumHand.MAIN_HAND, new ItemStack(Blocks.TORCH));
+        world.loadedEntityList.add(holder);
+        awaitLight(world, manager, tick, pos, 14);
+        options.entityLightLevels = new String[]{"minecraft:zombie=0"};
+        manager.tick(tick);
+        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Configured level 0 did not disable the mob");
+        options.entityLightLevels = new String[]{"minecraft:zombie=5"};
+        awaitLight(world, manager, tick, pos, 5);
+        options.entityLightLevels = new String[0];
+        world.loadedEntityList.clear();
+
+        var orb = new net.minecraft.entity.item.EntityXPOrb(world, 20.5, 72, 8.5, 3);
+        orb.setEntityId(704);
+        world.loadedEntityList.add(orb);
+        awaitLight(world, manager, tick, pos, 6);
+        world.loadedEntityList.clear();
+
+        var bolt = new net.minecraft.entity.effect.EntityLightningBolt(world, 20.5, 72, 8.5, true);
+        bolt.setEntityId(705);
+        world.weatherEffects.add(bolt);
+        awaitLight(world, manager, tick, pos, 15);
+        world.weatherEffects.clear();
+        manager.tick(tick);
+        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Lightning retained light");
     }
     private static void awaitLight(ProbeWorld world, DynamicLights manager, TickEvent.WorldTickEvent tick, BlockPos pos,
         int expected) throws Exception {

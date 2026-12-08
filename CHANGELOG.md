@@ -5,6 +5,26 @@ All notable changes to Pulsar are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Dynamic lights for more entities: items in item frames, items held by mobs and
+  armor stands, blocks carried by endermen and falling blocks, blazes, magma
+  cubes, fireballs, burning arrows, spectral arrows, experience orbs, end
+  crystals, fireworks, shulker bullets, running furnace minecarts and lightning.
+  Any burning entity now glows, not only mobs.
+- Dynamic lights for block entities, with `blockEntityLightSources` enabled:
+  active beacon beams light their surroundings near players, tinted by stained
+  glass, and pedestals and tables listed in `itemDisplayBlockEntities` glow with
+  the items they show. Defaults cover Thaumcraft, Botania, ExtraBotany, Actually
+  Additions, Tinkers' Construct and Blood Magic.
+- `entityLightLevels` and `blockEntityLightLevels` set or disable the light of any
+  entity or block entity by registry ID or class name, with an optional RGB hue,
+  for example `minecraft:xp_orb=0` or `minecraft:bat=6:FA4`.
+- `DynamicLightSources` API for mods to register their own entity and block
+  entity light.
+
 ## [0.7.7-beta] - 2026-12-08 - Fixes for Distant Horizons, Fluidlogged API and moving dynamic lights
 
 ### Changed

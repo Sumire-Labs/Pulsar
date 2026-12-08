@@ -38,8 +38,32 @@ public class PulsarConfig {
         @Config.Comment("Minimum ticks between movement updates. One tick is 50 ms at 20 TPS. Higher values reduce terrain rebuilds.")
         @Config.RangeInt(min = 1, max = 40) public int updateIntervalTicks = 2;
         @Config.Comment("Allow players to emit held and burning dynamic light.") public boolean playerLightSources = true;
-        @Config.Comment("Allow non-player entities, including dropped items, to emit dynamic light.") public boolean entityLightSources = true;
-        @Config.Comment("Allow moving piston block entities to carry a pushed block's light.") public boolean blockEntityLightSources = false;
+        @Config.Comment({
+            "Allow non-player entities to emit dynamic light: dropped items, items in item frames, items held",
+            "by mobs and armor stands, blocks carried by endermen or falling, burning entities, blazes, magma cubes,",
+            "fireballs, spectral arrows, experience orbs, end crystals, fireworks, shulker bullets, running furnace",
+            "minecarts and lightning."}) public boolean entityLightSources = true;
+        @Config.Comment({
+            "Allow block entities to emit dynamic light: blocks pushed by pistons, the beams of active beacons",
+            "near players, items shown on the block entities in itemDisplayBlockEntities, and blockEntityLightLevels."}) public boolean blockEntityLightSources = false;
+        @Config.Comment({
+            "Light levels for entities, overriding the built-in ones. Format: id=level or id=level:RGB, where",
+            "id is an entity registry ID or a Java class name, level is 0..15 (0 disables the entity) and RGB is a",
+            "three-digit hex hue used in RGB mode, for example minecraft:xp_orb=0 or minecraft:bat=6:FA4."}) public String[] entityLightLevels = {};
+        @Config.Comment({
+            "Light levels for block entities, in the same format as entityLightLevels. id is a block entity",
+            "registry ID or a Java class name. Requires blockEntityLightSources."}) public String[] blockEntityLightLevels = {};
+        @Config.Comment({
+            "Block entities, by registry ID or Java class name (subclasses included), whose first nine stored",
+            "items emit dynamic light, such as pedestals and tables that show their items. Requires blockEntityLightSources."}) public String[] itemDisplayBlockEntities = {
+                "thaumcraft.common.tiles.crafting.TilePedestal",
+                "vazkii.botania.common.block.tile.TileRuneAltar",
+                "com.meteor.extrabotany.common.block.tile.TilePedestal",
+                "de.ellpeck.actuallyadditions.mod.tile.TileEntityDisplayStand",
+                "slimeknights.tconstruct.shared.tileentity.TileTable",
+                "slimeknights.tconstruct.smeltery.tileentity.TileCastingTable",
+                "WayofTime.bloodmagic.tile.TileAltar"
+            };
         @Config.Comment("Extinguish carried or dropped torches when their source position is in water.") public boolean extinguishTorchesInWater = true;
         @Config.Comment("Additional item registry IDs extinguished in water when extinguishTorchesInWater is enabled.") public String[] waterSensitiveItems = {};
         @Config.Comment("Ticks between primed TNT light flashes. Zero disables this source.")

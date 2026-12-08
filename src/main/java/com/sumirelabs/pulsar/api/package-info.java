@@ -28,6 +28,8 @@
  *         light state without loading chunks; its legacy flush method is a no-op.</li>
  *     <li>{@link com.sumirelabs.pulsar.api.FaceLightOcclusion} — declare
  *         direction-dependent light opacity for a block.</li>
+ *     <li>{@link com.sumirelabs.pulsar.api.DynamicLightSources} — register
+ *         entities and block entities that carry dynamic light.</li>
  * </ul>
  *
  * <p>Registry lifecycle methods, {@code RgbStateProperties}, and renderer bridges
