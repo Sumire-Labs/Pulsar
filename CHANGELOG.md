@@ -5,6 +5,33 @@ All notable changes to Pulsar are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.7-beta] - 2026-12-08 - Fixes for Distant Horizons, Fluidlogged API and moving dynamic lights
+
+### Changed
+
+- Reduce lock contention between the server thread and lighting workers by using
+  nonfair lighting locks.
+- Check each chunk at most once when deciding whether a ready chunk should wait
+  for its neighbours before being sent (`chunkPacketGroupWaitTicks`).
+
+### Fixed
+
+- Fix chunks left without tile entities, entities or light when another mod's
+  thread loads them, for example Distant Horizons reading Immersive Engineering
+  blocks next to an unloaded chunk. Pulsar threw `Light samples require the world
+  thread` and aborted the chunk load; it now finishes its part on the world thread.
+- Fix lighting workers failing on Fluidlogged API chunks during world generation.
+  Its fluid data is not thread-safe and could be read halfway through a change;
+  worker reads now retry briefly and otherwise treat the block as having no fluid,
+  and the change that raced them still updates the light.
+- Stop dynamic lights from blinking while their source moves, most visible when
+  flying with a torch. With many dropped items or other light sources loaded, a
+  moving player's light was refreshed only about once a second and its old light
+  was removed before the new one arrived. Moving sources, players first, are now
+  refreshed before stationary ones, the previous light stays until its replacement
+  is ready, and a light that outruns its area stops at the edge instead of jumping
+  back.
+
 ## [0.7.6-beta] - 2026-12-06 - It’s five days late, but happy birthday! Patches for various performance improvements and bug fixes
 
 ### Changed
@@ -54,10 +81,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Respect the open and closed faces of blocks implementing `FaceLightOcclusion`
   in SCALAR and RGB. Existing chunks rebuild older cached lighting when loaded.
 - Include empty columns when computing a chunk's minimum height.
-- Fix chunks left without tile entities, entities or light when another mod's
-  thread loads them, for example Distant Horizons reading Immersive Engineering
-  blocks next to an unloaded chunk. Pulsar threw `Light samples require the world
-  thread` and aborted the chunk load; it now finishes its part on the world thread.
 
 ## [0.7.5-beta]
 
@@ -845,7 +868,9 @@ No user-facing changes.
 
 First working build
 
-[Unreleased]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.5-beta...HEAD
+[Unreleased]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.7-beta...HEAD
+[0.7.7-beta]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.6-beta...0.7.7-beta
+[0.7.6-beta]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.5-beta...0.7.6-beta
 [0.7.5-beta]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.4-beta...0.7.5-beta
 [0.7.4-beta]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.3-beta...0.7.4-beta
 [0.7.3-beta]: https://github.com/Sumire-Labs/Pulsar/compare/0.7.2...0.7.3-beta
