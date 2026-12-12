@@ -10,7 +10,7 @@ It offers a non-colored SCALAR lighting mode like Starlight and a full RGB color
 
 - RGB colored lighting: Calculates block light and sky light per RGB channel, accounting for light source colors and filtering through blocks such as stained glass.
 - SCALAR mode: Uses conventional, non-colored lighting calculations, like Starlight.
-- Experimental dynamic lighting (gameplay lighting enabled by default) for light-emitting blocks and lava buckets held in either hand or dropped on the ground, with visual-only or gameplay lighting.
+- Dynamic lighting (gameplay lighting enabled by default) for light-emitting blocks and lava buckets held in either hand or dropped on the ground, with visual-only or gameplay lighting.
 - Burning mobs and players also emit dynamic light using the fire source color, combined with any held light.
 - Dynamic light uses a round 7.75-block falloff in open air, preserving source hues while respecting closed faces, opacity and colored-glass absorption. Detours around obstacles add attenuation.
 - Asynchronous and parallel processing: Runs server-side light propagation on separate worker threads.
@@ -65,16 +65,17 @@ Pulsar completely replaces the lighting engine and is incompatible with other li
 
 ## Configuration
 
+- With Celeritas installed, the main settings are also on Pulsar's Lighting and Dynamic Lights pages in its video settings.
 - `config/pulsar.cfg`: Selects the lighting mode and configures additional features.
   - Dynamic lights use distance-based mesh lighting, updated on client ticks with coalesced section rebuilds. Server RGB filtering and gameplay light remain authoritative.
-  - `dynamicLights.enabled` turns on experimental dynamic lights. It defaults to `false` in new configurations.
+  - `dynamicLights.enabled` turns dynamic lights on or off. It defaults to `true`; upgrading to config version 4 turns it on once in existing configurations.
   - `dynamicLights.mode` defaults to `GAMEPLAY`, which affects server light queries such as mob spawning. Choose `VISUAL` for rendering only. The server controls both settings, and changes take effect after a restart. Enabled modes require compatible Pulsar clients. Dynamic lights support held and dropped block items and lava buckets in SCALAR and RGB, with occlusion and colored-glass filtering. Stack size does not increase brightness. Other non-block item sources are not yet supported. Disable other dynamic-light mods to avoid duplicate lighting. Dynamic light is transient and never saved in chunk lighting data.
-  - `dynamicLights.updateIntervalTicks` sets the minimum movement update interval (1–40 ticks, default 2). The server uses its setting for moving source fields. Each client uses its setting for terrain tracking. At 20 TPS, 2 ticks is 100 ms.
+  - `dynamicLights.updateIntervalTicks` sets the minimum movement update interval (1–40 ticks, default 1). The server uses its setting for moving source fields. Each client uses its setting for terrain tracking. At 20 TPS, 1 tick is 50 ms.
   - `playerLightSources` and `entityLightSources` in the same category independently enable player sources and non-player sources. Both default to true. Non-player sources include dropped items, items in item frames, items held by mobs and armor stands, blocks carried by endermen or falling, burning entities, blazes, magma cubes, fireballs, spectral arrows, experience orbs, end crystals, fireworks, shulker bullets, running furnace minecarts and lightning.
-  - Enable `blockEntityLightSources` (default false) for luminous blocks carried by moving pistons, active beacon beams near players, and the items shown on block entities listed in `itemDisplayBlockEntities` (pedestals and tables from Thaumcraft, Botania, ExtraBotany, Actually Additions, Tinkers' Construct and Blood Magic by default). Ordinary placed block lighting still uses the block's native emission.
+  - `blockEntityLightSources` (default true) enables luminous blocks carried by moving pistons, active beacon beams near players, and the items shown on block entities listed in `itemDisplayBlockEntities` (pedestals and tables from Thaumcraft, Botania, ExtraBotany, Actually Additions, Tinkers' Construct and Blood Magic by default). Ordinary placed block lighting still uses the block's native emission.
   - `entityLightLevels` and `blockEntityLightLevels` override the light of an entity or block entity, by registry ID or class name: `id=level` or `id=level:RGB`, for example `minecraft:xp_orb=0` to turn experience orbs off. Mods can register their own sources with `com.sumirelabs.pulsar.api.DynamicLightSources`.
   - `extinguishTorchesInWater` defaults to true. It suppresses light from held or dropped torches when their source is in water. Add other emitting item IDs to `waterSensitiveItems` to give them the same behavior.
-  - `tntFlashIntervalTicks` and `creeperFlashIntervalTicks` control the flash period for primed TNT and swelling creepers, in ticks (1–200). Each defaults to 0, which disables that source.
+  - `tntLightingQuality` and `creeperLightingQuality` set the light of primed TNT and swelling creepers: 0 OFF, 1 SIMPLE (constant level 10), 2 FANCY (brightens to level 10 as the fuse runs out or the creeper swells, as in CeleritasDynamicLights). Both default to 2.
   - `lightingMode`: `SCALAR` (default, conventional, non-colored lighting) or `RGB` (RGB colored lighting).
   - `lightingModeSelected`: `false` by default. On the first client launch, choose SCALAR or RGB once for this instance; the selection sets this to `true`. Changing the active mode requires restarting Minecraft. Modpacks can set this to `true` to skip the prompt; dedicated servers use `lightingMode` directly.
   - `rgbGameplayLight`: `RGB_MAX` (default, uses the brightest RGB component as gameplay brightness; per-channel attenuation affects light checks such as mob spawning) or `VANILLA` (calculates non-colored lighting separately for gameplay light checks).

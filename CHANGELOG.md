@@ -24,6 +24,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for example `minecraft:xp_orb=0` or `minecraft:bat=6:FA4`.
 - `DynamicLightSources` API for mods to register their own entity and block
   entity light.
+- Lighting and Dynamic Lights pages in Celeritas' video settings, when Celeritas is installed: lighting
+  mode, RGB blend mode, and the dynamic light settings
+  (mode, update interval, light sources, torches in water, TNT and creeper light).
+- Quality Mode, TNT Lighting Quality and Creeper Lighting Quality are chosen by preset in the
+  Celeritas and Forge config screens (REALTIME/FAST/SLOW, OFF/SIMPLE/FANCY), named as in CeleritasDynamicLights.
+  `pulsar.cfg` still stores numbers, and a Quality Mode value off the presets shows as Custom.
+- TNT and creeper light work like CeleritasDynamicLights: SIMPLE keeps level 10, FANCY
+  brightens to 10 as the TNT fuse runs out or the creeper swells. `tntLightingQuality` and
+  `creeperLightingQuality` (0 OFF, 1 SIMPLE, 2 FANCY) replace `tntFlashIntervalTicks` and
+  `creeperFlashIntervalTicks`, which are removed from existing configs.
+
+### Changed
+
+- Dynamic light defaults now match CeleritasDynamicLights at its highest quality:
+  `updateIntervalTicks` 1 (REALTIME), `blockEntityLightSources` on, and TNT and
+  creeper lighting FANCY.
+- Dynamic lights are no longer experimental and are on by default (`dynamicLights.enabled`).
+  Config version 4 turns `enabled` on once in existing `pulsar.cfg` files; it can be
+  turned off again afterwards. Other existing values are kept.
+- Terrain meshing with many dynamic lights is much faster: each chunk section now samples only
+  the lights that can reach it instead of every light in the world. With 240 moving lights in
+  a large modpack, average FPS rose from about 100 to about 290.
+- Moving dynamic lights keep up when there are many of them: moved lights may use the whole 2 ms
+  capture budget (up to 16 per tick) instead of sharing two captures per tick with every stationary
+  refresh. Players' own lights go first, then lights within 96 blocks of a player; a farther light
+  waits at most about a second. With 240 constantly moving lights, the wait for a moved light fell
+  from 47 ticks (median) and over 100 seconds (worst) to 11 ticks and 21 ticks.
+- The load test times each tick from its start, including the scenario's own block changes, and
+  has a `dynamic` scenario with moving light sources. `reobfLoadTestJar` builds a driver that runs
+  in a modpack client.
 
 ## [0.7.7-beta] - 2026-12-08 - Fixes for Distant Horizons, Fluidlogged API and moving dynamic lights
 
