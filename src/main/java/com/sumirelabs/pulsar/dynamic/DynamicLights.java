@@ -82,6 +82,10 @@ public final class DynamicLights {
     public static Mode mode() {
         return mode;
     }
+    /** Cheap gate for per-block light queries: false whenever {@link #gameplay} must return 0 for every world. */
+    public static boolean hasGameplayLight() {
+        return mode == Mode.GAMEPLAY;
+    }
     public static int gameplay(World world, int x, int y, int z) {
         if (world.isRemote || mode != Mode.GAMEPLAY)
             return 0;
