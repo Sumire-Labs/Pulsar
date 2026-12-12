@@ -33,7 +33,8 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
     public int colorDecrease() {
         return colorDecrease;
     }
-    private PulsarEngine[] channels;
+    // Created on first use: a world without sky filters never leaves the white shortcut.
+    private RgbPackedSkyChannelEngine colors;
     private boolean white;
     private int whiteX, whiteZ;
     private final RgbSkyWhiteRegion.Lookup filterLookup = this::hasFilters;
@@ -41,15 +42,8 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
         super(world, height);
     }
     private void ensureChannels() {
-        if (channels == null) {
-            if (Boolean.parseBoolean(System.getProperty("pulsar.rgb.packed", "true")))
-                channels = new PulsarEngine[]{new RgbPackedSkyChannelEngine(world, heightContext, touched)};
-            else {
-                channels = new PulsarEngine[3];
-                for (int c = 0; c < 3; c++)
-                    channels[c] = new RgbSkyChannelEngine(world, heightContext, c, touched);
-            }
-        }
+        if (colors == null)
+            colors = new RgbPackedSkyChannelEngine(world, heightContext, touched);
     }
     private boolean hasFilters(int x, int z) {
         Chunk chunk = ((ExtendedWorld) world).pulsar$getAnyChunkImmediately(x, z);
@@ -93,23 +87,22 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
         }
         ensureChannels();
         try {
-            for (PulsarEngine engine : channels) {
-                if (task.loadInitChunk != null && task.initialLightChunk == null) {
-                    engine.loadInChunk(task.loadInitChunk, task.loadInitEmptySections);
-                    check(engine);
-                }
-                if (task.initialLightChunk != null) {
-                    engine.light(task.initialLightChunk, getEmptySectionsForChunk(task.initialLightChunk), false);
-                    check(engine);
-                } else if (task.changedSectionSet != null
-                    || (task.changedPositions != null && !task.changedPositions.isEmpty())) {
-                    engine.blocksChangedInChunk(x, z, task.changedPositions, task.changedSectionSet);
-                    check(engine);
-                }
-                if (task.queuedEdgeChecksSky != null) {
-                    engine.checkChunkEdges(x, z, task.queuedEdgeChecksSky);
-                    check(engine);
-                }
+            final PulsarEngine engine = colors;
+            if (task.loadInitChunk != null && task.initialLightChunk == null) {
+                engine.loadInChunk(task.loadInitChunk, task.loadInitEmptySections);
+                check(engine);
+            }
+            if (task.initialLightChunk != null) {
+                engine.light(task.initialLightChunk, getEmptySectionsForChunk(task.initialLightChunk), false);
+                check(engine);
+            } else if (task.changedSectionSet != null
+                || (task.changedPositions != null && !task.changedPositions.isEmpty())) {
+                engine.blocksChangedInChunk(x, z, task.changedPositions, task.changedSectionSet);
+                check(engine);
+            }
+            if (task.queuedEdgeChecksSky != null) {
+                engine.checkChunkEdges(x, z, task.queuedEdgeChecksSky);
+                check(engine);
             }
         } catch (Throwable error) {
             touched.clear();
@@ -135,10 +128,8 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
         white = false;
         ensureChannels();
         try {
-            for (PulsarEngine engine : channels) {
-                engine.relightChunks(targets, available, current);
-                check(engine);
-            }
+            colors.relightChunks(targets, available, current);
+            check(colors);
         } catch (Throwable error) {
             touched.clear();
             throw error;
@@ -147,9 +138,9 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
         }
     }
     private void finishPrivatePlanes() {
-        for (PulsarEngine engine : channels)
-            if (engine instanceof PackedRgbOwner packed)
-                packed.finishRgbTask();
+        // The white shortcut can finish before any colored engine exists.
+        if (colors != null)
+            colors.finishRgbTask();
     }
     public boolean requiresScalarLighting() {
         return !RgbSettings.projectsGameplayLight() || white;

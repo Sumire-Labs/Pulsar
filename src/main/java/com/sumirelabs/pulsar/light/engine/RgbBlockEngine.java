@@ -33,16 +33,10 @@ public final class RgbBlockEngine extends ScalarBlockEngine {
     public int colorDecrease() {
         return colorDecrease;
     }
-    private final PulsarEngine[] channels;
+    private final RgbPackedBlockChannelEngine colors;
     public RgbBlockEngine(World world, WorldHeightContext height) {
         super(world, height);
-        if (Boolean.parseBoolean(System.getProperty("pulsar.rgb.packed", "true")))
-            channels = new PulsarEngine[]{new RgbPackedBlockChannelEngine(world, height, touched)};
-        else {
-            channels = new PulsarEngine[3];
-            for (int c = 0; c < 3; c++)
-                channels[c] = new RgbChannelEngine(world, height, c, touched);
-        }
+        colors = new RgbPackedBlockChannelEngine(world, height, touched);
     }
     public void processColors(ChunkTasks task) {
         touched.clear();
@@ -50,23 +44,22 @@ public final class RgbBlockEngine extends ScalarBlockEngine {
         publicationCurrent = null;
         int x = CoordinateUtils.getChunkX(task.chunkCoordinate), z = CoordinateUtils.getChunkZ(task.chunkCoordinate);
         try {
-            for (PulsarEngine engine : channels) {
-                if (task.loadInitChunk != null && task.initialLightChunk == null) {
-                    engine.loadInChunk(task.loadInitChunk, task.loadInitEmptySections);
-                    check(engine);
-                }
-                if (task.initialLightChunk != null) {
-                    engine.light(task.initialLightChunk, getEmptySectionsForChunk(task.initialLightChunk), false);
-                    check(engine);
-                } else if (task.changedSectionSet != null
-                    || (task.changedPositions != null && !task.changedPositions.isEmpty())) {
-                    engine.blocksChangedInChunk(x, z, task.changedPositions, task.changedSectionSet);
-                    check(engine);
-                }
-                if (task.queuedEdgeChecksBlock != null) {
-                    engine.checkChunkEdges(x, z, task.queuedEdgeChecksBlock);
-                    check(engine);
-                }
+            final PulsarEngine engine = colors;
+            if (task.loadInitChunk != null && task.initialLightChunk == null) {
+                engine.loadInChunk(task.loadInitChunk, task.loadInitEmptySections);
+                check(engine);
+            }
+            if (task.initialLightChunk != null) {
+                engine.light(task.initialLightChunk, getEmptySectionsForChunk(task.initialLightChunk), false);
+                check(engine);
+            } else if (task.changedSectionSet != null
+                || (task.changedPositions != null && !task.changedPositions.isEmpty())) {
+                engine.blocksChangedInChunk(x, z, task.changedPositions, task.changedSectionSet);
+                check(engine);
+            }
+            if (task.queuedEdgeChecksBlock != null) {
+                engine.checkChunkEdges(x, z, task.queuedEdgeChecksBlock);
+                check(engine);
             }
         } catch (Throwable error) {
             touched.clear();
@@ -90,10 +83,8 @@ public final class RgbBlockEngine extends ScalarBlockEngine {
         colorPositions = colorIncrease = colorDecrease = 0;
         publicationCurrent = current;
         try {
-            for (PulsarEngine engine : channels) {
-                engine.relightChunks(targets, available, current);
-                check(engine);
-            }
+            colors.relightChunks(targets, available, current);
+            check(colors);
         } catch (Throwable error) {
             touched.clear();
             throw error;
@@ -102,9 +93,7 @@ public final class RgbBlockEngine extends ScalarBlockEngine {
         }
     }
     private void finishPrivatePlanes() {
-        for (PulsarEngine engine : channels)
-            if (engine instanceof PackedRgbOwner packed)
-                packed.finishRgbTask();
+        colors.finishRgbTask();
     }
     public boolean requiresScalarLighting() {
         return !RgbSettings.projectsGameplayLight();

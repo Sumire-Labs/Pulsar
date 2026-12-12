@@ -19,7 +19,7 @@ import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 
 /** One queue visit handles all three colors; canonical gameplay light uses its existing lane. */
-abstract class PackedRgbChannelEngine extends PulsarEngine implements PackedRgbOwner {
+abstract class PackedRgbChannelEngine extends PulsarEngine {
 
     protected static final int RGB_DIRECTION_SHIFT = 40;
     protected static final int MIN_ABSORPTION = 0x010101;
@@ -29,7 +29,7 @@ abstract class PackedRgbChannelEngine extends PulsarEngine implements PackedRgbO
         super(sky, world, height);
         rgb = new PackedRgbCache(this, sky, touched);
     }
-    public void finishRgbTask() {
+    final void finishRgbTask() {
         rgb.finishTask();
     }
     @Override
