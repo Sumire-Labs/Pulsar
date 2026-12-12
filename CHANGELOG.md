@@ -57,6 +57,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The local player's own dynamic light is computed on the client, so a light taken in
   hand appears at once and follows a moving player instead of waiting for the server's
   field and stopping at its edge. Other players and entities still use the server's light.
+- Light queries from the world (mob spawning, crops, mob AI) no longer allocate an object on
+  every call. They also skip the dynamic light lookup when gameplay dynamic light is off or the
+  position is already at full light. The Thaumcraft crystal light hook no longer allocates either.
+- An update to JSON Paintings, Fancier/Fanciest Block Particles or Celeritas that changes the code
+  Pulsar's appearance fixes attach to no longer stops the game from starting. Painting smooth
+  lighting, RGB particle tinting and the Celeritas smooth-light and partial-face corrections now
+  load from a separate, non-required mixin config (`pulsar.compat.mixin.json`); a fix that no
+  longer fits is skipped and the game starts without it. Other Celeritas, Nature's Compass,
+  Thaumcraft and CBMultipart integrations still stop startup when they cannot be applied.
+
+### Removed
+
+- The undocumented `-Dpulsar.rgb.packed=false` switch and the per-channel RGB engines it selected.
+  The packed RGB engine has been the only one used by default; the old engines remain as a
+  reference in the tests.
 
 ### Fixed
 
