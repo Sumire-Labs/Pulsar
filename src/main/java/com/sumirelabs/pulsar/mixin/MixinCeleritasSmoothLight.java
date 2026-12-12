@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
+import org.spongepowered.asm.mixin.injection.Group;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
@@ -30,7 +31,8 @@ public abstract class MixinCeleritasSmoothLight {
     @Unique private int pulsar$x, pulsar$y, pulsar$z, pulsar$cornerIndex;
     @Unique private final BlockPos.MutableBlockPos pulsar$corner = new BlockPos.MutableBlockPos();
 
-    @Inject(method = "initLightData", at = @At("HEAD"), remap = false)
+    @Inject(method = "initLightData", at = @At("HEAD"), remap = false, require = 0)
+    @Group(name = "pulsar$smoothLightFace", min = 1)
     private void pulsar$beginFace(@Coerce Object cache, int x, int y, int z, @Coerce Object direction,
         boolean offset, CallbackInfo ci) {
         // The unoffset plane is used for inset/non-axis-aligned model interpolation.

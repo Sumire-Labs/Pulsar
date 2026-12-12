@@ -28,7 +28,7 @@ configure<CleanroomExtension> {
                     if (extra_jvm_args.isNotBlank()) jvmArgs(extra_jvm_args.trim().split(Regex("\\s+")))
                     systemProperty("mixin.debug.export", enable_mixin_debug)
                     systemProperty("mixin.checks.interfaces", enable_mixin_debug)
-                    if (enable_mixin.toBoolean()) systemProperty("crl.dev.mixin", "$mod_id.mixin.json")
+                    if (enable_mixin.toBoolean()) systemProperty("crl.dev.mixin", "$mod_id.mixin.json,$mod_id.compat.mixin.json")
                     if (enable_foundation_debug.toBoolean()) {
                         systemProperty("foundation.dump", true)
                         systemProperty("foundation.verbose", true)

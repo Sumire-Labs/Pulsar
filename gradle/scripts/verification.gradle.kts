@@ -129,15 +129,24 @@ val verifyModJar = tasks.register("verifyModJar") {
             }
             val configs = attributes.getValue("MixinConfigs")
             if (mixinEnabled) {
-                if (configs != "$mod_id.mixin.json") throw GradleException("Incorrect MixinConfigs attribute.")
-                val config = json(configs) as Map<*, *>
-                val refmap = json(config["refmap"] as String) as Map<*, *>
-                if ((refmap["mappings"] as? Map<*, *>).isNullOrEmpty()) {
-                    throw GradleException("Missing Mixin mappings in the native refmap.")
-                }
-                listOf("mixins", "client", "server").flatMap { (config[it] as? List<*>).orEmpty() }.forEach { name ->
-                    val classFile = "${config["package"]}.$name".replace('.', '/') + ".class"
-                    if (jar.getJarEntry(classFile) == null) throw GradleException("Missing Mixin class: $name")
+                // The second config holds third-party hooks that may be skipped; the first must apply in full.
+                val expectedConfigs = listOf("$mod_id.mixin.json", "$mod_id.compat.mixin.json")
+                if (configs != expectedConfigs.joinToString(",")) throw GradleException("Incorrect MixinConfigs attribute.")
+                val declared = mutableSetOf<String>()
+                expectedConfigs.forEach { configName ->
+                    val config = json(configName) as Map<*, *>
+                    if (config["required"] != (configName == expectedConfigs.first())) {
+                        throw GradleException("Unexpected 'required' value in $configName")
+                    }
+                    val refmap = json(config["refmap"] as String) as Map<*, *>
+                    if ((refmap["mappings"] as? Map<*, *>).isNullOrEmpty()) {
+                        throw GradleException("Missing Mixin mappings in the native refmap.")
+                    }
+                    listOf("mixins", "client", "server").flatMap { (config[it] as? List<*>).orEmpty() }.forEach { name ->
+                        val classFile = "${config["package"]}.$name".replace('.', '/') + ".class"
+                        if (jar.getJarEntry(classFile) == null) throw GradleException("Missing Mixin class: $name")
+                        if (!declared.add(classFile)) throw GradleException("Mixin declared in two configs: $name")
+                    }
                 }
             } else if (configs != null || entries.any {
                 it.name == nativeRefmap || it.name.endsWith(".mixin.json") || it.name.endsWith(".refmap.json") ||

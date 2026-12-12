@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
+import org.spongepowered.asm.mixin.injection.Group;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
@@ -27,12 +28,14 @@ public abstract class MixinCeleritasPartialFaceLight {
     @Unique private IBlockAccess pulsar$surfaceWorld;
     @Unique private final BlockPos.MutableBlockPos pulsar$surfacePos = new BlockPos.MutableBlockPos();
 
-    @Inject(method = "<init>", at = @At("RETURN"))
+    @Inject(method = "<init>", at = @At("RETURN"), require = 0)
+    @Group(name = "pulsar$partialFaceWorld", min = 1)
     private void pulsar$captureWorld(@Coerce Object cache, @Coerce Object diffuse, boolean normals, CallbackInfo ci) {
         pulsar$surfaceWorld = cache instanceof CeleritasLightCache bridge ? bridge.pulsar$lightWorld() : null;
     }
 
-    @Inject(method = "calculate", at = @At("RETURN"))
+    @Inject(method = "calculate", at = @At("RETURN"), require = 0)
+    @Group(name = "pulsar$partialFaceLight", min = 1)
     private void pulsar$lightActualSurface(@Coerce Object view, int x, int y, int z, @Coerce Object output,
         @Coerce Object cullFace, @Coerce Object lightFace,
         boolean shade, boolean enhanced, CallbackInfo ci) {

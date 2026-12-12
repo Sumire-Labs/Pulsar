@@ -71,7 +71,8 @@ public abstract class MixinRenderJSONPaintingLight {
         RENDER_PAINTING_LEGACY,
         RENDER_PAINTING_1_5_MCP,
         RENDER_PAINTING_1_5_SRG
-    }, at = @At("HEAD"), argsOnly = true, ordinal = 0, remap = false, require = 1)
+    }, at = @At("HEAD"), argsOnly = true, ordinal = 0, remap = false, require = 0, expect = 0)
+    @Group(name = "pulsar$jsonPaintingPrepare", min = 1)
     private EntityPainting pulsar$prepareJsonPaintingLight(final EntityPainting painting) {
         this.pulsar$createJsonPaintingLight(painting);
         return painting;
@@ -157,7 +158,8 @@ public abstract class MixinRenderJSONPaintingLight {
         RENDER_PAINTING_LEGACY,
         RENDER_PAINTING_1_5_MCP,
         RENDER_PAINTING_1_5_SRG
-    }, at = @At("RETURN"), remap = false, require = 1)
+    }, at = @At("RETURN"), remap = false, require = 0, expect = 0)
+    @Group(name = "pulsar$jsonPaintingClear", min = 1)
     private void pulsar$clearJsonPaintingLight(final CallbackInfo callback) {
         this.pulsar$jsonPaintingLight = null;
     }

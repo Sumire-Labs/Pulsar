@@ -233,7 +233,8 @@ tasks.jar {
     from(contain) { into("/") }
     manifest {
         attributes("ModType" to "CRL")
-        if (mixinEnabled) attributes("MixinConfigs" to "$modId.mixin.json")
+        // The compat config is not required: a third-party hook that no longer fits is logged and skipped.
+        if (mixinEnabled) attributes("MixinConfigs" to "$modId.mixin.json,$modId.compat.mixin.json")
         if (accessTransformerNames.isNotEmpty()) attributes("FMLAT" to accessTransformerNames.joinToString(" "))
         if (coremodClass.isNotBlank()) {
             attributes("FMLCorePlugin" to coremodClass)

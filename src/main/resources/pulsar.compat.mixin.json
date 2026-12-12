@@ -1,0 +1,19 @@
+{
+  "required": false,
+  "refmap": "@{MIXIN_REFMAP}",
+  "plugin": "com.sumirelabs.pulsar.core.RgbMixinSelection",
+  "package": "com.sumirelabs.pulsar.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "target": "@env(DEFAULT)",
+  "mixins": [],
+  "server": [],
+  "client": [
+    "MixinCeleritasPartialFaceLight",
+    "MixinCeleritasSmoothLight",
+    "MixinRenderJSONPaintingLight",
+    "MixinRgbFbpUploader",
+    "MixinRgbFbpLegacyRenderer"
+  ],
+  "setSourceFile": true,
+  "minVersion": "0.8.7"
+}
