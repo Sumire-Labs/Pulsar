@@ -105,7 +105,16 @@ public final class RgbContextualLightManager {
             return fallback;
         var manager = ((com.sumirelabs.pulsar.world.PulsarWorld) world).pulsar$getLightManager();
         var samples = manager == null ? null : manager.rgbContextualLight();
-        return samples == null ? fallback : samples.read(state, x, y, z, fallback);
+        return samples == null ? fallback : samples.read(state, x, y, z, unsampled(fallback));
+    }
+    /**
+     * What a worker uses for a dynamic cell the world thread has not sampled yet. The static
+     * default hue is white at full strength, which reached clients as a white flash before the
+     * end-of-tick sample corrected it. An unseen source emits no color until then; the miss
+     * recorded by the snapshot still queues the correction.
+     */
+    static int unsampled(int fallback) {
+        return (fallback & RgbStateProperties.DYNAMIC_SOURCE) != 0 ? fallback & ~0xFFF : fallback;
     }
 
     public int read(IBlockState state, int x, int y, int z, int fallback) {

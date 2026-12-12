@@ -63,6 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Colored block light no longer washes out to white anywhere open to the sky at night.
   The client never updates the vanilla sky darkening after loading a world, so RGB
   tinting treated night skylight as full daylight; Pulsar now recomputes it every tick.
+- A newly placed light source with a position-dependent color, for example a ProjectRed lamp,
+  no longer flashes white before taking its color. Lighting workers used the default white
+  hue until the server sampled the real color at the end of the tick; they now wait for it.
 
 ## [0.7.7-beta] - 2026-12-08 - Fixes for Distant Horizons, Fluidlogged API and moving dynamic lights
 
