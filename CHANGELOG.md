@@ -66,6 +66,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A newly placed light source with a position-dependent color, for example a ProjectRed lamp,
   no longer flashes white before taking its color. Lighting workers used the default white
   hue until the server sampled the real color at the end of the tick; they now wait for it.
+- A light source with a position-dependent color lights up about a tick sooner after it is
+  placed or changed. The server now samples its color when the change is reported, so
+  lighting is calculated once instead of a second time after the end of the tick.
 
 ## [0.7.7-beta] - 2026-12-08 - Fixes for Distant Horizons, Fluidlogged API and moving dynamic lights
 

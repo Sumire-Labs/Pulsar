@@ -59,6 +59,20 @@ final class RgbFailureProbe {
         world.manager.publishContextualLight();
         check((RgbContextualLightManager.properties(world, state, 8, 64, 8) & 0xFFF) == 0x900,
             "Failure replaced last good RGB");
+        // A working source is sampled when its change is reported, before the end-of-tick publication.
+        var placed = new Source();
+        placed.broken = false;
+        placed.color = 0x00F;
+        var placedState = placed.getDefaultState();
+        world.chunk.getBlockStorageArray()[4].set(4, 0, 4, placedState);
+        world.manager.queueBlockChange(4, 64, 4);
+        check((RgbContextualLightManager.properties(world, placedState, 4, 64, 4) & 0xFFF) == 0x00F,
+            "Placed RGB source waited for the end of the tick");
+        check(!world.manager.canSendUpdatedChunkLight(0, 0), "Placed RGB source lost its end-of-tick recheck");
+        placed.color = 0x0F0; // e.g. its TileEntity was configured after placement
+        world.manager.publishContextualLight();
+        check((RgbContextualLightManager.properties(world, placedState, 4, 64, 4) & 0xFFF) == 0x0F0,
+            "End-of-tick recheck did not replace the early sample");
         world.manager.unregisterChunk(0, 0);
         for (int i = 0; i < 40; i++)
             world.manager.publishContextualLight();

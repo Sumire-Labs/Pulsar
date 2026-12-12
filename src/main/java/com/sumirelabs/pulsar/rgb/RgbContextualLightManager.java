@@ -128,6 +128,7 @@ public final class RgbContextualLightManager {
     }
     public void request(int x, int y, int z) {
         requestCell(x, y, z);
+        sampleNow(x, y, z);
         requestCell(x - 1, y, z);
         requestCell(x + 1, y, z);
         requestCell(x, y - 1, z);
@@ -145,6 +146,44 @@ public final class RgbContextualLightManager {
             return;
         entry.snapshot.request(key);
         pending.add(entry);
+    }
+
+    /**
+     * Samples a changed dynamic block at once, so the worker woken by the same change already reads its
+     * color instead of computing an uncolored pass and repeating it after the end-of-tick sample. The
+     * request stays pending: a block whose TileEntity is configured later in the tick is sampled again.
+     */
+    private void sampleNow(int x, int y, int z) {
+        Entry entry = entry(x, z);
+        if (Thread.currentThread() != owner || entry == null || !height.containsBlockY(y))
+            return;
+        int key = key(x, y, z);
+        if (entry.retries != null && entry.retries.waiting(key, sampleTick))
+            return;
+        IBlockState block = entry.chunk.getBlockState(x, y, z);
+        // Multipart hosts settle their scalar and RGB samples together at the end of the tick.
+        if (!dynamic(block) || com.sumirelabs.pulsar.compat.MultipartLightBridge.PRESENT
+            && block.getBlock() instanceof com.sumirelabs.pulsar.compat.MultipartLightBlock)
+            return;
+        // A dynamic fluid shares the cell's publication; leave that rare pair to the full capture.
+        if (FluidLightBridge.LOADED) {
+            IBlockState fluid = FluidLightBridge.stateAt(entry.chunk, x, y, z);
+            if (fluid != null && dynamic(fluid))
+                return;
+        }
+        int properties;
+        try {
+            properties = sample(block, new BlockPos(x, y, z));
+        } catch (RuntimeException | LinkageError early) {
+            return; // Commonly a TileEntity not set up yet. The end-of-tick capture reports real failures.
+        }
+        if (entry(x, z) != entry)
+            return;
+        int lanes = entry.snapshot.publishChanges(key, block, properties, null, 0, 0xFFF);
+        var manager = ((com.sumirelabs.pulsar.world.PulsarWorld) world).pulsar$getLightManager();
+        // A consumed worker miss must still be corrected, also when the caller queues only one lane.
+        if (lanes != 0 && manager != null)
+            manager.queueSampledRgbChange(x, y, z, lanes);
     }
     public boolean hasPending(int cx, int cz) {
         Entry entry = chunks.get(chunkKey(cx, cz));
