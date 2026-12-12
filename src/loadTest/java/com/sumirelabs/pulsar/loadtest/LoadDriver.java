@@ -88,6 +88,10 @@ public final class LoadDriver {
     private final List<Integer> toggleLatencies = new ArrayList<>();
     private final Random toggleRandom = new Random(99L);
     private int crossCursor;
+    private final int dynamicItems = Integer.getInteger(P + "dynamicItems", 200);
+    private final int dynamicExplosives = Integer.getInteger(P + "dynamicExplosives", 40);
+    private final List<net.minecraft.entity.Entity> dynamicEntities = new ArrayList<>();
+    private static java.lang.reflect.Field timeSinceIgnited;
 
     private MinecraftServer server;
     private WorldServer world;
@@ -214,8 +218,10 @@ public final class LoadDriver {
             return;
         if (this.tick == this.warmupTicks)
             this.beginMeasure();
-        this.drive();
+        // Time the scenario's own work too: vanilla relights synchronously inside setBlockState,
+        // so starting the clock after drive() hid most of the churn cost without Pulsar.
         this.tickStart = System.nanoTime();
+        this.drive();
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -279,9 +285,77 @@ public final class LoadDriver {
                     ToggleFloor.set(this.world, this.floorOn);
                 }
             }
+            case "dynamic" -> this.driveDynamic();
             default -> {
                 // idle: players stay at spawn.
             }
+        }
+    }
+
+    /**
+     * Moving light sources around the first player: dropped glowstone and torches that keep bouncing, primed TNT
+     * whose fuse cycles without exploding, and creepers that keep swelling without exploding.
+     */
+    private void driveDynamic() {
+        if (this.tick < this.warmupTicks / 2)
+            return;
+        EntityPlayerMP player = this.players.get(0);
+        if (this.dynamicEntities.isEmpty()) {
+            for (int i = 0; i < this.dynamicItems; i++) {
+                BlockPos pos = this.surface(player, 32);
+                var item = new net.minecraft.entity.item.EntityItem(this.world, pos.getX() + .5, pos.getY() + 1, pos.getZ() + .5,
+                    new net.minecraft.item.ItemStack(i % 2 == 0 ? Blocks.GLOWSTONE : Blocks.TORCH));
+                item.setInfinitePickupDelay();
+                item.setNoDespawn();
+                this.world.spawnEntity(item);
+                this.dynamicEntities.add(item);
+            }
+            for (int i = 0; i < this.dynamicExplosives; i++) {
+                BlockPos pos = this.surface(player, 32);
+                net.minecraft.entity.Entity entity = i % 2 == 0
+                    ? new net.minecraft.entity.item.EntityTNTPrimed(this.world, pos.getX() + .5, pos.getY() + 1, pos.getZ() + .5, null)
+                    : new net.minecraft.entity.monster.EntityCreeper(this.world);
+                entity.setPosition(pos.getX() + .5, pos.getY() + 1, pos.getZ() + .5);
+                if (entity instanceof net.minecraft.entity.EntityLiving living)
+                    living.enablePersistence();
+                this.world.spawnEntity(entity);
+                this.dynamicEntities.add(entity);
+            }
+            log("spawned %d dynamic light items and %d explosives", this.dynamicItems, this.dynamicExplosives);
+        }
+        for (net.minecraft.entity.Entity entity : this.dynamicEntities) {
+            if (entity instanceof net.minecraft.entity.item.EntityTNTPrimed tnt) {
+                tnt.setFuse(2 + this.tick % 78);
+            } else if (entity instanceof net.minecraft.entity.monster.EntityCreeper creeper) {
+                creeper.setCreeperState(1);
+                setTimeSinceIgnited(creeper, this.tick % 28);
+            } else if (entity instanceof net.minecraft.entity.item.EntityItem item) {
+                item.setAgeToCreativeDespawnTime();
+                if ((this.tick + item.getEntityId()) % 20 == 0) {
+                    item.motionX = (this.random.nextDouble() - .5) * .6;
+                    item.motionY = .4;
+                    item.motionZ = (this.random.nextDouble() - .5) * .6;
+                }
+            }
+        }
+    }
+
+    private BlockPos surface(EntityPlayerMP player, int radius) {
+        int x = (int) player.posX + this.random.nextInt(2 * radius + 1) - radius;
+        int z = (int) player.posZ + this.random.nextInt(2 * radius + 1) - radius;
+        return this.world.getHeight(new BlockPos(x, 0, z));
+    }
+
+    private static void setTimeSinceIgnited(net.minecraft.entity.monster.EntityCreeper creeper, int value) {
+        try {
+            if (timeSinceIgnited == null) {
+                // SRG name, so the reobfuscated driver also works in a modpack.
+                timeSinceIgnited = net.minecraftforge.fml.common.ObfuscationReflectionHelper.findField(
+                    net.minecraft.entity.monster.EntityCreeper.class, "field_70833_d");
+            }
+            timeSinceIgnited.setInt(creeper, value);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(failure);
         }
     }
 
@@ -334,7 +408,22 @@ public final class LoadDriver {
         }
     }
 
+    /** Pulsar's dynamic light capture waits, by reflection so the driver still runs without Pulsar. */
+    private static long[] captureWaits(boolean reset) {
+        try {
+            Class<?> waits = Class.forName("com.sumirelabs.pulsar.dynamic.CaptureWaits");
+            if (reset) {
+                waits.getMethod("reset").invoke(null);
+                return null;
+            }
+            return (long[]) waits.getMethod("summary").invoke(null);
+        } catch (ReflectiveOperationException | LinkageError absent) {
+            return null;
+        }
+    }
+
     private void beginMeasure() {
+        captureWaits(true);
         ThreadMXBean threads = ManagementFactory.getThreadMXBean();
         this.serverThreadId = Thread.currentThread().getId();
         this.cpuServerStart = threads.getThreadCpuTime(this.serverThreadId);
@@ -369,7 +458,11 @@ public final class LoadDriver {
             sorted[sorted.length - 1] / 1e6, wall / 1e9, sorted.length / (wall / 1e9), serverCpu / 1e9, pulsarCpu / 1e9,
             gc[0] - this.gcCountStart, gc[1] - this.gcTimeStart, this.measuredChunkPackets,
             this.world.getChunkProvider().getLoadedChunkCount());
-        json = json.substring(0, json.length() - 1) + toggleJson + "}";
+        long[] waits = captureWaits(false);
+        String waitJson = waits == null ? "" : String.format(Locale.ROOT,
+            ",\"dynamicCaptures\":%d,\"dynamicWaitP50Ticks\":%d,\"dynamicWaitP95Ticks\":%d,\"dynamicWaitP99Ticks\":%d,\"dynamicWaitMaxTicks\":%d",
+            waits[0], waits[1], waits[2], waits[3], waits[4]);
+        json = json.substring(0, json.length() - 1) + toggleJson + waitJson + "}";
         log("RESULT %s", json);
         try {
             Files.writeString(this.out, json + System.lineSeparator(), StandardCharsets.UTF_8,

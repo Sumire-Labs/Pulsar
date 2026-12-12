@@ -16,6 +16,16 @@ def loadJar = tasks.register('loadTestJar', Jar) {
     destinationDirectory.set(layout.buildDirectory.dir('intermediates/loadtest'))
 }
 
+// Production (SRG) copy of the driver for running the same scenarios in a modpack client:
+// drop build/loadtest/pulsar-load-test.jar into its mods folder and start it with -Dpulsar.loadTest=true.
+def runtimeJar = tasks.named('reobfJar')
+renamer.classes('reobfLoadTestJar', loadJar) {
+    dependsOn(runtimeJar)
+    map.setFrom(runtimeJar.map { it.map })
+    libraries.from(sourceSets.main.compileClasspath, sourceSets.main.output)
+    output.set(layout.buildDirectory.file('loadtest/pulsar-load-test.jar'))
+}
+
 def baseline = providers.gradleProperty('pulsarLoadBaseline').orElse('false').get().toBoolean()
 def loadArgs = providers.gradleProperty('pulsarLoadArgs').orElse('').get().trim()
 def jfr = providers.gradleProperty('pulsarLoadJfr').orElse('').get().trim()
