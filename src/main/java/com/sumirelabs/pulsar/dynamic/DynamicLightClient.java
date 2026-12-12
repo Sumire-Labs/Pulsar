@@ -109,10 +109,111 @@ public final class DynamicLightClient {
     private static volatile ReadView publication = new ReadView(null, Map.of(), false, false, Map.of());
     /** Publish one complete generation; mesh workers must never pair a new field with an old position. */
     static void publish() {
-        if (!fields.isEmpty() && owner instanceof DynamicLightWorld dynamicWorld
+        var visible = effectiveFields();
+        if (!visible.isEmpty() && owner instanceof DynamicLightWorld dynamicWorld
             && !dynamicWorld.pulsar$hasReceivedDynamicLight())
             dynamicWorld.pulsar$markDynamicLightReceived();
-        publication = new ReadView(owner, fields, rgb, projected, renderSources);
+        publication = new ReadView(owner, visible, rgb, projected, renderSources);
+    }
+
+    // Local player light, computed on the client. The server's field for the local player arrives a tick or more
+    // later and then waits for a mesh rebuild, so a torch taken in hand lit late and a running player's light lagged
+    // behind or stopped at the edge of its last field. The client owns its own player's visual light instead.
+    private static final int NOT_PREDICTING = Integer.MIN_VALUE;
+    /** How often a still prediction is captured again, as the server refreshes still lights. */
+    private static final int PREDICTION_REFRESH_TICKS = 10;
+    private static int predictedId = NOT_PREDICTING;
+    private static DynamicLightField predicted;
+    private static net.minecraft.util.math.BlockPos predictedPos;
+    private static int predictedEmission, predictionAge;
+    private static boolean predictionFailureLogged;
+
+    /** Server fields with the local player's replaced by the client's prediction while predicting. */
+    private static Map<Integer, DynamicLightField> effectiveFields() {
+        if (predictedId == NOT_PREDICTING)
+            return fields;
+        var merged = new HashMap<>(fields);
+        merged.remove(predictedId);
+        if (predicted != null)
+            merged.put(predictedId, predicted);
+        return Map.copyOf(merged);
+    }
+    private static void predict(Minecraft mc) {
+        var self = mc.player;
+        var settings = com.sumirelabs.pulsar.config.PulsarConfig.dynamicLights;
+        if (owner == null || self == null || self.world != owner || mode == DynamicLights.Mode.OFF
+            || !settings.playerLightSources || self.isSpectator() || !self.isEntityAlive()) {
+            stopPredicting();
+            return;
+        }
+        var pos = new net.minecraft.util.math.BlockPos(self.posX, self.posY + self.getEyeHeight(), self.posZ);
+        int emission;
+        try {
+            emission = DynamicLightField.merge(
+                DynamicLightGeometry.itemEmission(owner, pos, self.getHeldItemMainhand(), rgb),
+                DynamicLightGeometry.itemEmission(owner, pos, self.getHeldItemOffhand(), rgb));
+            if (self.isBurning())
+                emission = DynamicLightField.merge(emission, DynamicLightGeometry.fireEmission(owner, pos, rgb));
+        } catch (RuntimeException unsupported) {
+            emission = 0; // The server treats unsupported item states as no light too.
+        }
+        if (predictedId != NOT_PREDICTING && predictedId != self.getEntityId())
+            stopPredicting();
+        boolean starting = predictedId == NOT_PREDICTING;
+        predictedId = self.getEntityId();
+        if (emission == predictedEmission && pos.equals(predictedPos) && !starting
+            && (emission == 0 || ++predictionAge < PREDICTION_REFRESH_TICKS))
+            return;
+        DynamicLightField before = starting ? fields.get(predictedId) : predicted, after = null;
+        if (emission != 0)
+            try {
+                after = DynamicLightGeometry.capture(owner, pos, emission, rgb).propagate();
+            } catch (RuntimeException failure) {
+                // Never hide the server's light because the client could not compute its own.
+                if (!predictionFailureLogged) {
+                    predictionFailureLogged = true;
+                    com.sumirelabs.pulsar.Pulsar.LOGGER.warn("Cannot predict the local player's dynamic light",
+                        failure);
+                }
+                stopPredicting();
+                return;
+            }
+        predicted = after;
+        predictedPos = pos;
+        predictedEmission = emission;
+        predictionAge = 0;
+        updatePredictedSource();
+        invalidate(before, after);
+        DynamicLightRebuilds.flush(owner);
+    }
+    private static void stopPredicting() {
+        if (predictedId == NOT_PREDICTING)
+            return;
+        int id = predictedId;
+        DynamicLightField before = predicted;
+        predictedId = NOT_PREDICTING;
+        predicted = null;
+        predictedPos = null;
+        predictedEmission = 0;
+        // Hand the light back to the server's field, if any.
+        var positions = new HashMap<>(renderSources);
+        positions.remove(id);
+        var server = fields.get(id);
+        if (server != null)
+            positions.put(id, source(id, server, 1, false));
+        renderSources = Map.copyOf(positions);
+        ++generation;
+        publish();
+        invalidate(before, server);
+    }
+    private static void updatePredictedSource() {
+        var positions = new HashMap<>(renderSources);
+        positions.remove(predictedId);
+        if (predicted != null)
+            positions.put(predictedId, source(predictedId, predicted, 1, false));
+        renderSources = Map.copyOf(positions);
+        ++generation;
+        publish();
     }
     private static final ThreadLocal<ReadView> MESH_VIEW = new ThreadLocal<>();
     /** Scalar brightness and RGB vertex tint must use the same publication for an entire mesh. */
@@ -256,7 +357,16 @@ public final class DynamicLightClient {
         ++generation;
         ++session;
         mode = DynamicLights.Mode.OFF;
+        forgetPrediction();
         publish();
+    }
+    /** Drops the prediction without rebuilding: the world it lit is gone. */
+    private static void forgetPrediction() {
+        predictedId = NOT_PREDICTING;
+        predicted = null;
+        predictedPos = null;
+        predictedEmission = 0;
+        predictionAge = 0;
     }
     public static void tick() {
         Minecraft mc = Minecraft.getMinecraft();
@@ -277,6 +387,7 @@ public final class DynamicLightClient {
             ++session;
             ++generation;
             mode = DynamicLights.Mode.OFF;
+            forgetPrediction();
             publish();
         }
         if (requested && !acknowledged && ++retryTicks >= 40) {
@@ -287,6 +398,7 @@ public final class DynamicLightClient {
             requested = true;
             DynamicLightNetwork.request(session, owner.provider.getDimension());
         }
+        predict(mc);
         if (++movementTicks >= Math.max(1,
             com.sumirelabs.pulsar.config.PulsarConfig.dynamicLights.updateIntervalTicks)) {
             movementTicks = 0;
@@ -324,6 +436,11 @@ public final class DynamicLightClient {
         DynamicLightField previous = next.remove(packet.source);
         if (packet.field != null)
             next.put(packet.source, packet.field);
+        if (packet.source == predictedId) {
+            // The client shows its own prediction for the local player; keep the server's field for when it stops.
+            fields = Map.copyOf(next);
+            return;
+        }
         var positions = new HashMap<>(renderSources);
         DynamicLightRenderSource oldPosition = positions.remove(packet.source);
         if (packet.field != null)
@@ -356,14 +473,15 @@ public final class DynamicLightClient {
         return DynamicLightRenderSource.at(field, x, y, z);
     }
     private static void updateRenderSources() {
-        if (owner == null || fields.isEmpty()) {
+        var visible = effectiveFields();
+        if (owner == null || visible.isEmpty()) {
             renderSources = Map.of();
             publish();
             return;
         }
         var next = new HashMap<Integer, DynamicLightRenderSource>();
         var invalidated = new ArrayList<DynamicLightRenderSource>();
-        for (var entry : fields.entrySet()) {
+        for (var entry : visible.entrySet()) {
             var current = source(entry.getKey(), entry.getValue(), 1, false);
             var previous = renderSources.get(entry.getKey());
             if (current.movedFrom(previous)) {
@@ -411,8 +529,13 @@ public final class DynamicLightClient {
     /** Object light is sampled per draw; terrain uses immutable 20 Hz positions instead. */
     public static void sampleObject(int id, double x, double y, double z, float partial, float[] light) {
         Arrays.fill(light, 0);
+        int replaced = predictedId;
         for (var entry : fields.entrySet())
-            source(entry.getKey(), entry.getValue(), partial, true).sample(x, y, z, entry.getKey() == id, light);
+            if (entry.getKey() != replaced)
+                source(entry.getKey(), entry.getValue(), partial, true).sample(x, y, z, entry.getKey() == id, light);
+        var own = predicted;
+        if (replaced != NOT_PREDICTING && own != null)
+            source(replaced, own, partial, true).sample(x, y, z, replaced == id, light);
     }
     private static void invalidate(DynamicLightField before, DynamicLightField after) {
         if (owner != null && before != null && after != null

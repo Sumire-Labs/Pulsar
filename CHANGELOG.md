@@ -54,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The load test times each tick from its start, including the scenario's own block changes, and
   has a `dynamic` scenario with moving light sources. `reobfLoadTestJar` builds a driver that runs
   in a modpack client.
+- The local player's own dynamic light is computed on the client, so a light taken in
+  hand appears at once and follows a moving player instead of waiting for the server's
+  field and stopping at its edge. Other players and entities still use the server's light.
 
 ### Fixed
 

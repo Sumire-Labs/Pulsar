@@ -301,6 +301,22 @@ public final class DynamicLightProbe {
         packet.field = new DynamicLightField(1000, 72, 8, 0, new short[]{(short) 0xFFFF});
         DynamicLightClient.apply(packet, connection, world, connection);
         check(world.renderUpdates == 2, "Teleport rebuilt the entire gap between fields");
+        // The local player's own light is predicted on the client; its server field must not replace it.
+        set(DynamicLightClient.class, null, "predictedId", 5);
+        set(DynamicLightClient.class, null, "predicted",
+            new DynamicLightField(20, 72, 8, 0, new short[]{(short) 0xFFFF}));
+        DynamicLightClient.publish();
+        check(DynamicLightClient.light(world, 20, 72, 8) == 15, "Predicted local light missing");
+        check(DynamicLightClient.light(world, 1000, 72, 8) == 0, "Server field shown beside the prediction");
+        packet.revision = 6;
+        packet.field = field;
+        DynamicLightClient.apply(packet, connection, world, connection);
+        check(DynamicLightClient.light(world, 8, 72, 8) == 0 && DynamicLightClient.light(world, 20, 72, 8) == 15,
+            "Server field replaced the local prediction");
+        set(DynamicLightClient.class, null, "predictedId", Integer.MIN_VALUE);
+        set(DynamicLightClient.class, null, "predicted", null);
+        DynamicLightClient.publish();
+        check(DynamicLightClient.light(world, 8, 72, 8) == 15, "Server field not restored after prediction");
         var section = inert(net.minecraft.client.renderer.chunk.RenderChunk.class);
         world.markedChunk = section;
         var reason = (DynamicLightRenderUpdate) section;
