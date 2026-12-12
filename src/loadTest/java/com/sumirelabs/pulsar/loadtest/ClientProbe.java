@@ -12,6 +12,10 @@ import java.util.List;
 import java.util.Locale;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiMainMenu;
+import net.minecraft.world.GameType;
+import net.minecraft.world.WorldSettings;
+import net.minecraft.world.WorldType;
 import net.minecraft.init.Blocks;
 import net.minecraft.util.ScreenShotHelper;
 import net.minecraft.util.math.BlockPos;
@@ -56,6 +60,9 @@ public final class ClientProbe {
     private int laggingTicks;
     private int screenshots;
     private boolean done;
+    private static final boolean AUTO_WORLD = Boolean.getBoolean(P + "autoWorld");
+    private boolean launched;
+    private int menuTicks;
 
     public ClientProbe() {
         // One sample per chunk overlapped by the floor, at the cell nearest the chunk centre.
@@ -71,6 +78,19 @@ public final class ClientProbe {
     public void tick(TickEvent.ClientTickEvent event) {
         Minecraft mc = Minecraft.getMinecraft();
         World world = mc.world;
+        if (event.phase == TickEvent.Phase.END && !this.done && world == null && AUTO_WORLD && !this.launched
+            && mc.currentScreen != null && (mc.currentScreen instanceof GuiMainMenu || this.menuTicks++ > 100)) {
+            // Modpack run without a dedicated server: open a fresh flat world so the integrated server drives the floor.
+            this.launched = true;
+            // The window is usually in the background; a pause menu would stop the integrated server.
+            mc.gameSettings.pauseOnLostFocus = false;
+            WorldSettings settings = new WorldSettings(1L, GameType.SPECTATOR, false, false, WorldType.FLAT);
+            settings.enableCommands();
+            String save = "pulsar-load-" + System.currentTimeMillis();
+            System.out.println("[PulsarLoad] creating world " + save);
+            mc.launchIntegratedServer(save, save, settings);
+            return;
+        }
         if (event.phase != TickEvent.Phase.END || this.done || world == null || mc.player == null)
             return;
         this.tick++;
