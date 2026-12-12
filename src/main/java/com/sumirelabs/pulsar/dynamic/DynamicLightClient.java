@@ -40,8 +40,72 @@ public final class DynamicLightClient {
         return MESH_VIEW.get() != null;
     }
     private record ReadView(World world, Map<Integer, DynamicLightField> fields, boolean rgb, boolean projected,
-        Map<Integer, DynamicLightRenderSource> sources) {
+        Map<Integer, DynamicLightRenderSource> sources, Map<Long, Nearby> nearby) {
+
+        ReadView(World world, Map<Integer, DynamicLightField> fields, boolean rgb, boolean projected,
+            Map<Integer, DynamicLightRenderSource> sources) {
+            this(world, fields, rgb, projected, sources, new java.util.concurrent.ConcurrentHashMap<>());
+        }
+
+        /**
+         * The lights that can reach a block in section ({@code sx}, {@code sy}, {@code sz}). A terrain mesh
+         * samples thousands of vertices in one section; testing every light in the world for each of them made
+         * meshing cost grow with the total number of lights instead of the nearby ones.
+         */
+        Nearby nearby(int sx, int sy, int sz) {
+            long key = (long) sx << 42 ^ (long) (sy & 0x1FFFFF) << 21 ^ sz & 0x1FFFFF;
+            Nearby cached = LAST_NEARBY.get();
+            if (cached != null && cached.view == this && cached.key == key)
+                return cached;
+            Nearby found = nearby.computeIfAbsent(key, k -> Nearby.of(this, k, sx, sy, sz));
+            LAST_NEARBY.set(found);
+            return found;
+        }
+
     }
+    /** Lights near one section, split by how {@link #sampleCell} and {@link #sampleSurface} read them. */
+    private record Nearby(ReadView view, long key, DynamicLightRenderSource[] surface, DynamicLightField[] cellFields,
+        DynamicLightRenderSource[] cellSources) {
+
+        // Points sampled for a section lie within one block of it (vertex corners, cell centres, side masks).
+        private static final int MARGIN = 1;
+
+        static Nearby of(ReadView view, long key, int sx, int sy, int sz) {
+            int minX = (sx << 4) - MARGIN, minY = (sy << 4) - MARGIN, minZ = (sz << 4) - MARGIN;
+            int maxX = (sx << 4) + 16 + MARGIN, maxY = (sy << 4) + 16 + MARGIN, maxZ = (sz << 4) + 16 + MARGIN;
+            var surface = new ArrayList<DynamicLightRenderSource>();
+            for (var source : view.sources.values())
+                if (source.field().hasVisualData() && reaches(source, minX, minY, minZ, maxX, maxY, maxZ))
+                    surface.add(source);
+            var fields = new ArrayList<DynamicLightField>();
+            var sources = new ArrayList<DynamicLightRenderSource>();
+            for (var entry : view.fields.entrySet()) {
+                var field = entry.getValue();
+                var source = view.sources.get(entry.getKey());
+                boolean visual = field.hasVisualData() && source != null && source.field() == field;
+                if (visual
+                    ? reaches(source, minX, minY, minZ, maxX, maxY, maxZ)
+                    : field.x + field.radius >= minX && field.x - field.radius <= maxX
+                        && field.y + field.radius >= minY && field.y - field.radius <= maxY
+                        && field.z + field.radius >= minZ && field.z - field.radius <= maxZ) {
+                    fields.add(field);
+                    sources.add(visual ? source : null);
+                }
+            }
+            return new Nearby(view, key, surface.toArray(DynamicLightRenderSource[]::new),
+                fields.toArray(DynamicLightField[]::new), sources.toArray(DynamicLightRenderSource[]::new));
+        }
+        /** Whether any point of the box is within the visual range of the source. */
+        private static boolean reaches(DynamicLightRenderSource source, int minX, int minY, int minZ, int maxX,
+            int maxY, int maxZ) {
+            double dx = Math.max(0, Math.max(minX - source.x(), source.x() - maxX));
+            double dy = Math.max(0, Math.max(minY - source.y(), source.y() - maxY));
+            double dz = Math.max(0, Math.max(minZ - source.z(), source.z() - maxZ));
+            return dx * dx + dy * dy + dz * dz < DynamicLightField.RANGE * DynamicLightField.RANGE;
+        }
+
+    }
+    private static final ThreadLocal<Nearby> LAST_NEARBY = new ThreadLocal<>();
     private static volatile ReadView publication = new ReadView(null, Map.of(), false, false, Map.of());
     /** Publish one complete generation; mesh workers must never pair a new field with an old position. */
     static void publish() {
@@ -140,14 +204,14 @@ public final class DynamicLightClient {
         int value = 0;
         float[] light = SCRATCH.get();
         Arrays.fill(light, 0);
-        var sources = view.sources;
-        for (var entry : view.fields.entrySet()) {
-            var field = entry.getValue();
-            var source = sources.get(entry.getKey());
-            if (!field.hasVisualData() || source == null || source.field() != field) {
-                value = DynamicLightField.merge(value, field.get(x, y, z));
-            } else
-                source.sample(x + .5, y + .5, z + .5, false, light);
+        var nearby = view.nearby(x >> 4, y >> 4, z >> 4);
+        var fields = nearby.cellFields();
+        var sources = nearby.cellSources();
+        for (int i = 0; i < fields.length; i++) {
+            if (sources[i] == null)
+                value = DynamicLightField.merge(value, fields[i].get(x, y, z));
+            else
+                sources[i].sample(x + .5, y + .5, z + .5, false, light);
         }
         int sampled = (int) light[2] | (int) light[1] << 4 | (int) light[0] << 8 | (int) light[3] << 12;
         return DynamicLightField.merge(value, sampled);
@@ -331,11 +395,12 @@ public final class DynamicLightClient {
         ReadView view = MESH_VIEW.get();
         if (view == null)
             view = publication;
-        for (var entry : view.sources.entrySet()) {
-            var source = entry.getValue();
+        if (view.sources.isEmpty())
+            return;
+        var nearby = view.nearby((int) Math.floor(x) >> 4, (int) Math.floor(y) >> 4, (int) Math.floor(z) >> 4);
+        for (var source : nearby.surface())
             DynamicLightVisualSample.mergeSurface(source.field(), source.x(), source.y(), source.z(), x, y, z,
                 x + nx * .501, y + ny * .501, z + nz * .501, false, light);
-        }
     }
     public static float surfaceBrightness(float[] light) {
         ReadView view = MESH_VIEW.get();
