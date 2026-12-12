@@ -77,5 +77,8 @@ dependencies {
     // Fluidlogged API: soft dependency — FluidLightBridge merges the stored
     // fluid's opacity/emission into the engine's light reads when installed.
     compileOnly deobf('maven.modrinth:fluidlogged-api:3.3.3')
+    // Celeritas is not published to a Maven repository. Only its option GUI API is used, from
+    // CeleritasOptionPage, which loads only when Celeritas is installed.
+    compileOnly files("libs/celeritas-forge-mc12.2-2.6.0-dev.jar")
     // Mixin and LWJGL compatibility APIs follow the selected Cleanroom USERDEV.
 }

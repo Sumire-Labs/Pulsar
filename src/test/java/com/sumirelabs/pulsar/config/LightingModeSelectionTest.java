@@ -49,19 +49,19 @@ class LightingModeSelectionTest {
             + " S:rgbGameplayLight=VANILLA\n B:enabled=false\n performance {\n"
             + " I:tileEntityLightBudgetMicros=2345\n }\n}\n"
             + "custom {\n S:labels <\n first\n second\n >\n}\n");
-        PulsarConfigVersion.prepare(file.toFile(), 3);
+        PulsarConfigVersion.prepare(file.toFile(), PulsarConfig.CURRENT_CONFIG_VERSION);
         LightingModeSelection.save(file.toFile(), mode);
         Configuration saved = new Configuration(file.toFile());
         assertEquals(mode.name(), saved.getCategory("general").get("lightingMode").getString());
         assertTrue(saved.getCategory("general").get("lightingModeSelected").getBoolean());
-        assertEquals(3, saved.getCategory("general").get("configVersion").getInt());
+        assertEquals(PulsarConfig.CURRENT_CONFIG_VERSION, saved.getCategory("general").get("configVersion").getInt());
         assertEquals("VANILLA", saved.getCategory("general").get("rgbGameplayLight").getString());
         assertFalse(saved.getCategory("general").get("enabled").getBoolean());
         assertEquals(2345, saved.getCategory("general.performance").get("tileEntityLightBudgetMicros").getInt());
         assertArrayEquals(new String[]{"first", "second"},
             saved.getCategory("custom").get("labels").getStringList());
         byte[] original = Files.readAllBytes(file);
-        assertFalse(PulsarConfigVersion.prepare(file.toFile(), 3));
+        assertFalse(PulsarConfigVersion.prepare(file.toFile(), PulsarConfig.CURRENT_CONFIG_VERSION));
         assertArrayEquals(original, Files.readAllBytes(file));
     }
 

@@ -25,7 +25,7 @@ public final class DynamicLights {
     private static Mode mode = Mode.OFF;
     private static final Map<World, State> WORLDS = new ConcurrentHashMap<>();
     private static final ThreadPoolExecutor WORKER = new ThreadPoolExecutor(2, 2, 0, TimeUnit.MILLISECONDS,
-        new ArrayBlockingQueue<>(32), r -> {
+        new ArrayBlockingQueue<>(64), r -> {
             Thread t = new Thread(r, "Pulsar dynamic light");
             t.setDaemon(true);
             return t;
@@ -37,19 +37,32 @@ public final class DynamicLights {
         long sampled = -100;
         long revision;
         boolean dirty = true;
+        /** Tick the source last became dirty; how long a moved light has waited for its new field. */
+        long dirtySince;
         boolean player;
+        /** Within {@link #NEAR_PLAYER} blocks of a player this tick. */
+        boolean near;
         CompletableFuture<DynamicLightField> pending;
         DynamicLightField field;
 
     }
     /**
-     * Capture order. Only two captures run per tick, so a plain oldest-first rotation made every source wait its turn
-     * behind the stationary refreshes of all the others: with a few dozen dropped items loaded anywhere in the world, a
-     * player's held torch was re-captured about once a second and blinked when flying. Moved sources go first, players
-     * before other moved sources; stationary refreshes share what remains, oldest first.
+     * Capture order. Moved sources go first: players, then sources near a player, then the rest, each longest-waiting
+     * first. Stationary refreshes share what remains, oldest first. A plain oldest-first rotation made every source
+     * wait behind the stationary refreshes of all the others, so a held torch blinked when flying.
      */
     static final Comparator<Source> SCHEDULE = Comparator.<Source>comparingInt(source -> source.dirty ? 0 : 1)
-        .thenComparingInt(source -> source.player ? 0 : 1).thenComparingLong(source -> source.sampled);
+        .thenComparingInt(source -> source.player ? 0 : 1).thenComparingInt(source -> source.near ? 0 : 1)
+        .thenComparingLong(source -> source.dirty ? source.dirtySince : source.sampled);
+    /**
+     * Captures per tick, within {@link #CAPTURE_BUDGET_NANOS}. Two in total let a few hundred moving lights wait
+     * seconds for their new field; moved sources may now use the whole budget, while stationary refreshes stay at
+     * {@link #MAX_REFRESHES} so a world full of still lights does not spend it every tick.
+     */
+    static final int MAX_CAPTURES = 16, MAX_REFRESHES = 2;
+    static final long CAPTURE_BUDGET_NANOS = 2_000_000L;
+    static final double NEAR_PLAYER = 96;
+    static final long MAX_FAR_WAIT_TICKS = 20;
     private static final class State {
 
         final Map<Integer, Source> sources = new LinkedHashMap<>();
@@ -188,13 +201,20 @@ public final class DynamicLights {
             changed = true;
         }
         var scheduled = new ArrayList<>(state.sources.values());
+        for (Source source : scheduled)
+            // Far lights still matter for gameplay light; promote one that has waited too long so a busy area
+            // near players cannot starve it forever.
+            source.near = nearPlayer(world, source.pos)
+                || source.dirty && state.tick - source.dirtySince > MAX_FAR_WAIT_TICKS;
         scheduled.sort(SCHEDULE);
-        int captures = 0;
-        long deadline = System.nanoTime() + 2_000_000L;
+        int captures = 0, refreshes = 0;
+        long deadline = System.nanoTime() + CAPTURE_BUDGET_NANOS;
         for (Source source : scheduled) {
             // Refresh stationary lights too: doors, fluids, filters and palette changes are sampled afresh.
-            if (captures >= 2 || System.nanoTime() >= deadline)
+            if (captures >= MAX_CAPTURES || System.nanoTime() >= deadline)
                 break;
+            if (!source.dirty && refreshes >= MAX_REFRESHES)
+                break; // Sorted: only stationary refreshes remain.
             int interval = Math.max(1, options.updateIntervalTicks);
             if (source.pending != null || source.field != null
                 && state.tick - source.sampled < (source.dirty ? interval : Math.max(10, interval)))
@@ -215,6 +235,10 @@ public final class DynamicLights {
                 }
                 Pulsar.LOGGER.debug("Unable to sample a dynamic light source", exception);
             }
+            if (source.dirty)
+                CaptureWaits.record(state.tick - source.dirtySince);
+            else
+                refreshes++;
             source.sampled = state.tick;
             source.dirty = false;
             captures++;
@@ -238,13 +262,14 @@ public final class DynamicLights {
         if (world.getChunkProvider().getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4) == null)
             return false; // EmptyChunk is a client-only placeholder, never a server chunk.
         int emission = DynamicLightEmitters.entity(world, entity, pos, rgb);
-        boolean flash = entity instanceof net.minecraft.entity.item.EntityTNTPrimed
-            && flashes(entity.ticksExisted, options.tntFlashIntervalTicks)
-            || entity instanceof net.minecraft.entity.monster.EntityCreeper creeper
-                && (creeper.getCreeperState() > 0 || creeper.hasIgnited())
-                && flashes(entity.ticksExisted, options.creeperFlashIntervalTicks);
-        if (flash)
-            emission = DynamicLightField.merge(emission, DynamicLightGeometry.fireEmission(world, pos, rgb));
+        int explosive = entity instanceof net.minecraft.entity.item.EntityTNTPrimed tnt
+            ? DynamicLightEmitters.tntLevel(options.tntLightingQuality, tnt.getFuse())
+            : entity instanceof CreeperFuse creeper
+                ? DynamicLightEmitters.creeperLevel(options.creeperLightingQuality, creeper.pulsar$flashIntensity())
+                : 0;
+        if (explosive > 0)
+            emission = DynamicLightField.merge(emission,
+                DynamicLightEmitters.dimmed(DynamicLightGeometry.fireEmission(world, pos, rgb), explosive));
         return emission != 0 && track(state, present, entity.getEntityId(), pos, emission);
     }
     /** Block sources have no entity ID; give each position and kind a stable negative one. */
@@ -253,14 +278,25 @@ public final class DynamicLights {
     }
     private record BlockKey(BlockPos pos, int kind) {
     }
-    private static boolean flashes(int age, int interval) {
-        return interval > 0 && age % interval < (interval + 1) / 2;
+    private static boolean nearPlayer(World world, BlockPos pos) {
+        if (pos == null)
+            return false;
+        for (EntityPlayer player : world.playerEntities)
+            if (player.getDistanceSq(pos) <= NEAR_PLAYER * NEAR_PLAYER)
+                return true;
+        return false;
     }
     private static boolean track(State state, Set<Integer> present, int id, BlockPos pos, int emission) {
         present.add(id);
-        Source source = state.sources.computeIfAbsent(id, k -> new Source());
+        Source source = state.sources.computeIfAbsent(id, k -> {
+            var created = new Source();
+            created.dirtySince = state.tick;
+            return created;
+        });
         if (pos.equals(source.pos) && source.emission == emission)
             return false;
+        if (!source.dirty)
+            source.dirtySince = state.tick;
         boolean emissionChanged = source.emission != emission;
         // Only a teleport drops the field. A fast source merely outruns its field; turning that field off until
         // the replacement arrives made moving lights blink, and clients already clamp how far they drag it.

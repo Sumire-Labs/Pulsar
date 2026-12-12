@@ -13,6 +13,22 @@ class DynamicLightEmittersTest {
         assertEquals(0, DynamicLightEmitters.colored(0, 0xFFF, true));
     }
     @Test
+    void explosiveLightMatchesCeleritasDynamicLights() {
+        // FANCY TNT: -(fuse/80)^2 * 10 + 10.
+        assertEquals(0, DynamicLightEmitters.tntLevel(2, 80));
+        assertEquals(8, DynamicLightEmitters.tntLevel(2, 40));
+        assertEquals(10, DynamicLightEmitters.tntLevel(2, 0));
+        assertEquals(10, DynamicLightEmitters.tntLevel(1, 80));
+        assertEquals(0, DynamicLightEmitters.tntLevel(0, 0));
+        // Creepers light only while swelling; FANCY follows the flash intensity.
+        assertEquals(0, DynamicLightEmitters.creeperLevel(2, 0));
+        assertEquals(0, DynamicLightEmitters.creeperLevel(1, 0));
+        assertEquals(5, DynamicLightEmitters.creeperLevel(2, .5F));
+        assertEquals(10, DynamicLightEmitters.creeperLevel(2, 1));
+        assertEquals(10, DynamicLightEmitters.creeperLevel(1, .2F));
+        assertEquals(0, DynamicLightEmitters.creeperLevel(0, 1));
+    }
+    @Test
     void dimmingKeepsTheHueAndNeverBrightens() {
         int fire = 15 << 12 | 0xF96;
         assertEquals(10 << 12 | 0xA64, DynamicLightEmitters.dimmed(fire, 10));

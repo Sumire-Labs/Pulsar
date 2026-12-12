@@ -76,6 +76,30 @@ public final class DynamicLightEmitters {
             | (hue & 15) * level / 15;
     }
     /** Dims an emission to {@code level}, keeping its hue. Brighter targets leave it unchanged. */
+    /** Explosive light quality: off, a constant level, or a level that follows the fuse. */
+    static final int EXPLOSIVE_OFF = 0, EXPLOSIVE_SIMPLE = 1, EXPLOSIVE_FANCY = 2;
+    private static final int EXPLOSIVE_LEVEL = 10, TNT_FUSE = 80;
+
+    /** Primed TNT light, as CeleritasDynamicLights computes it: FANCY brightens as the fuse runs out. */
+    static int tntLevel(int quality, int fuse) {
+        if (quality == EXPLOSIVE_SIMPLE)
+            return EXPLOSIVE_LEVEL;
+        if (quality != EXPLOSIVE_FANCY)
+            return 0;
+        float ratio = Math.max(0, Math.min(1, (float) fuse / TNT_FUSE));
+        return (int) (-(ratio * ratio) * EXPLOSIVE_LEVEL) + EXPLOSIVE_LEVEL;
+    }
+    /** Swelling creeper light, as CeleritasDynamicLights computes it from the flash intensity (0 to 1). */
+    static int creeperLevel(int quality, float intensity) {
+        if (intensity <= .001F)
+            return 0;
+        return switch (quality) {
+            case EXPLOSIVE_SIMPLE -> EXPLOSIVE_LEVEL;
+            case EXPLOSIVE_FANCY -> (int) (intensity * EXPLOSIVE_LEVEL);
+            default -> 0;
+        };
+    }
+
     static int dimmed(int emission, int level) {
         int scalar = emission >>> 12 & 15;
         if (scalar <= level)

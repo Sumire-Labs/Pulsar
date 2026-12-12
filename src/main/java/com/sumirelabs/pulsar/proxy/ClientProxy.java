@@ -76,6 +76,9 @@ public class ClientProxy extends CommonProxy {
         MinecraftForge.EVENT_BUS.register(this);
         net.minecraftforge.client.ClientCommandHandler.instance.registerCommand(
             new com.sumirelabs.pulsar.command.CommandPulsarClient());
+        com.sumirelabs.pulsar.client.PresetConfigEntry.install();
+        if (net.minecraftforge.fml.common.Loader.isModLoaded("celeritas"))
+            com.sumirelabs.pulsar.client.CeleritasOptionPage.register();
     }
 
     @Override

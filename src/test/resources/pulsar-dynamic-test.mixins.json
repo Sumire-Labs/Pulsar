@@ -5,6 +5,6 @@
   "package": "com.sumirelabs.pulsar.mixin",
   "mixins": ["MixinBlockFaceLight", "MixinBlockSlabFaceLight", "MixinBlockStairsFaceLight",
     "MixinBlockStateImplementation", "MixinDynamicWorldLight", "MixinWorldRenderLight", "MixinChunkCacheRenderLight", "MixinDynamicRenderChunk",
-    "MixinCompiledTerrainSize", "MixinDynamicTerrainScheduling", "MixinTerrainBuilderPool"],
+    "MixinCompiledTerrainSize", "MixinDynamicTerrainScheduling", "MixinTerrainBuilderPool", "MixinCreeperFuse"],
   "injectors": {"defaultRequire": 1}
 }

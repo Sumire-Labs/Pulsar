@@ -32,11 +32,11 @@ public class PulsarConfig {
     public static DynamicLights dynamicLights = new DynamicLights();
     public static class DynamicLights {
 
-        @Config.Comment("Enable experimental dynamic lighting. Disabled by default. Restart to apply.")
-        @Config.RequiresMcRestart public boolean enabled = false;
+        @Config.Comment("Enable dynamic lighting. Enabled by default. Restart to apply.")
+        @Config.RequiresMcRestart public boolean enabled = true;
 
-        @Config.Comment("Minimum ticks between movement updates. One tick is 50 ms at 20 TPS. Higher values reduce terrain rebuilds.")
-        @Config.RangeInt(min = 1, max = 40) public int updateIntervalTicks = 2;
+        @Config.Comment("Minimum ticks between movement updates. One tick is 50 ms at 20 TPS. Higher values reduce terrain rebuilds. Presets: 1 REALTIME, 2 FAST, 10 SLOW.")
+        @Config.RangeInt(min = 1, max = 40) public int updateIntervalTicks = 1;
         @Config.Comment("Allow players to emit held and burning dynamic light.") public boolean playerLightSources = true;
         @Config.Comment({
             "Allow non-player entities to emit dynamic light: dropped items, items in item frames, items held",
@@ -45,7 +45,7 @@ public class PulsarConfig {
             "minecarts and lightning."}) public boolean entityLightSources = true;
         @Config.Comment({
             "Allow block entities to emit dynamic light: blocks pushed by pistons, the beams of active beacons",
-            "near players, items shown on the block entities in itemDisplayBlockEntities, and blockEntityLightLevels."}) public boolean blockEntityLightSources = false;
+            "near players, items shown on the block entities in itemDisplayBlockEntities, and blockEntityLightLevels."}) public boolean blockEntityLightSources = true;
         @Config.Comment({
             "Light levels for entities, overriding the built-in ones. Format: id=level or id=level:RGB, where",
             "id is an entity registry ID or a Java class name, level is 0..15 (0 disables the entity) and RGB is a",
@@ -66,10 +66,10 @@ public class PulsarConfig {
             };
         @Config.Comment("Extinguish carried or dropped torches when their source position is in water.") public boolean extinguishTorchesInWater = true;
         @Config.Comment("Additional item registry IDs extinguished in water when extinguishTorchesInWater is enabled.") public String[] waterSensitiveItems = {};
-        @Config.Comment("Ticks between primed TNT light flashes. Zero disables this source.")
-        @Config.RangeInt(min = 0, max = 200) public int tntFlashIntervalTicks = 0;
-        @Config.Comment("Ticks between light flashes while a creeper is swelling. Zero disables this source.")
-        @Config.RangeInt(min = 0, max = 200) public int creeperFlashIntervalTicks = 0;
+        @Config.Comment("Primed TNT light: 0 OFF, 1 SIMPLE (constant level 10), 2 FANCY (brightens to 10 as the fuse runs out).")
+        @Config.RangeInt(min = 0, max = 2) public int tntLightingQuality = 2;
+        @Config.Comment("Swelling creeper light: 0 OFF, 1 SIMPLE (constant level 10), 2 FANCY (brightens to 10 as it swells).")
+        @Config.RangeInt(min = 0, max = 2) public int creeperLightingQuality = 2;
 
         @Config.Comment({"Mode used when dynamic lighting is enabled. The default is GAMEPLAY.",
             "Server-authoritative held and dropped block light sources and lava buckets.",
@@ -108,7 +108,7 @@ public class PulsarConfig {
         "RGB_MAX requires compatible Pulsar clients for authoritative lighting. Restart to apply."})
     @Config.RequiresMcRestart public static com.sumirelabs.pulsar.rgb.RgbSettings.GameplayLight rgbGameplayLight = com.sumirelabs.pulsar.rgb.RgbSettings.GameplayLight.RGB_MAX;
 
-    @Config.Ignore public static final int CURRENT_CONFIG_VERSION = 3;
+    @Config.Ignore public static final int CURRENT_CONFIG_VERSION = 4;
 
     // ASM discovery can initialize this class before mod preInit. Do the migration
     // before either that injection or our explicit ConfigManager registration.

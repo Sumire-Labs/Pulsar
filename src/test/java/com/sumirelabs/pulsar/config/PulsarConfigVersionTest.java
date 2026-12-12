@@ -53,7 +53,7 @@ class PulsarConfigVersionTest {
         assertFalse(PulsarConfigVersion.prepare(file.toFile(), 3));
         assertFalse(Files.exists(file));
         var settings = new PulsarConfig.DynamicLights();
-        assertFalse(settings.enabled);
+        assertTrue(settings.enabled);
         assertEquals(DynamicLights.Mode.GAMEPLAY, settings.mode);
     }
 
@@ -67,6 +67,43 @@ class PulsarConfigVersionTest {
         assertEquals(enabled, settings.get("enabled").getBoolean());
         assertEquals(mode, settings.get("mode").getString());
         assertFalse(PulsarConfigVersion.prepare(file.toFile(), 3));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I:configVersion=3\n", "I:configVersion=2\n", ""})
+    void version4TurnsDynamicLightsOnOnce(String version) throws Exception {
+        final Path file = directory.resolve("pulsar.cfg");
+        Files.writeString(file,
+            "general {\n " + version + " dynamiclights {\n B:enabled=false\n S:mode=VISUAL\n }\n}\n");
+        assertTrue(PulsarConfigVersion.prepare(file.toFile(), 4));
+        var config = new Configuration(file.toFile());
+        assertTrue(config.getCategory("general.dynamiclights").get("enabled").getBoolean());
+        assertEquals("VISUAL", config.getCategory("general.dynamiclights").get("mode").getString());
+        assertEquals(4, config.getCategory("general").get("configVersion").getInt());
+        // Turning it off again after the upgrade sticks.
+        config.getCategory("general.dynamiclights").get("enabled").set(false);
+        config.save();
+        assertFalse(PulsarConfigVersion.prepare(file.toFile(), 4));
+        assertFalse(new Configuration(file.toFile()).getCategory("general.dynamiclights").get("enabled").getBoolean());
+    }
+    @Test
+    void replacedFlashIntervalsAreDropped() throws Exception {
+        final Path file = directory.resolve("pulsar.cfg");
+        Files.writeString(file, "general {\n I:configVersion=4\n dynamiclights {\n B:enabled=true\n"
+            + " I:tntFlashIntervalTicks=10\n I:creeperFlashIntervalTicks=5\n I:updateIntervalTicks=1\n }\n}\n");
+        assertTrue(PulsarConfigVersion.prepare(file.toFile(), 4));
+        var category = new Configuration(file.toFile()).getCategory("general.dynamiclights");
+        assertFalse(category.containsKey("tntFlashIntervalTicks"));
+        assertFalse(category.containsKey("creeperFlashIntervalTicks"));
+        assertEquals(1, category.get("updateIntervalTicks").getInt());
+        assertFalse(PulsarConfigVersion.prepare(file.toFile(), 4));
+    }
+    @Test
+    void version4KeepsALegacyOffMode() throws Exception {
+        final Path file = directory.resolve("pulsar.cfg");
+        Files.writeString(file, "general {\n I:configVersion=3\n dynamiclights {\n S:mode=OFF\n }\n}\n");
+        assertTrue(PulsarConfigVersion.prepare(file.toFile(), 4));
+        assertFalse(new Configuration(file.toFile()).getCategory("general.dynamiclights").get("enabled").getBoolean());
     }
 
     @Test
@@ -183,7 +220,8 @@ class PulsarConfigVersionTest {
             net.minecraft.launchwrapper.Launch.minecraftHome = directory.toFile();
             new RgbMixinSelection().onLoad("com.sumirelabs.pulsar.mixin");
             assertEquals(!malformed, RgbMixinSelection.rgbEnabled());
-            assertEquals(3, new Configuration(file.toFile()).getCategory("general").get("configVersion").getInt());
+            assertEquals(PulsarConfig.CURRENT_CONFIG_VERSION,
+                new Configuration(file.toFile()).getCategory("general").get("configVersion").getInt());
         } finally {
             net.minecraft.launchwrapper.Launch.minecraftHome = previousHome;
             enabled.setBoolean(null, previousEnabled);

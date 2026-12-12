@@ -144,6 +144,7 @@ public final class DynamicLightProbe {
         set(World.class, world, "playerEntities", new ArrayList<>());
         set(World.class, world, "loadedEntityList", new ArrayList<>());
         set(World.class, world, "weatherEffects", new ArrayList<>());
+        set(World.class, world, "loadedTileEntityList", new ArrayList<>());
         world.chunks = inert(Provider.class);
         world.chunks.loaded = new HashMap<>();
         world.chunks.owner = Thread.currentThread();
@@ -433,27 +434,32 @@ public final class DynamicLightProbe {
         tnt.setEntityId(700);
         tnt.setPosition(20.5, 72, 8.5);
         world.loadedEntityList.add(tnt);
-        options.tntFlashIntervalTicks = 8;
-        awaitLight(world, manager, tick, pos, 15);
-        tnt.ticksExisted = 4;
+        options.tntLightingQuality = 2;
+        tnt.setFuse(80);
         manager.tick(tick);
-        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "TNT flash did not switch off");
-        options.tntFlashIntervalTicks = 0;
+        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Freshly lit FANCY TNT emitted light");
+        tnt.setFuse(0);
+        awaitLight(world, manager, tick, pos, 10);
+        options.tntLightingQuality = 1;
+        tnt.setFuse(80);
+        awaitLight(world, manager, tick, pos, 10);
+        options.tntLightingQuality = 0;
+        awaitLight(world, manager, tick, pos, 0);
         world.loadedEntityList.clear();
 
         var creeper = new net.minecraft.entity.monster.EntityCreeper(world);
         creeper.setEntityId(701);
         creeper.setPosition(20.5, 72, 8.5);
         world.loadedEntityList.add(creeper);
-        options.creeperFlashIntervalTicks = 6;
+        options.creeperLightingQuality = 2;
         manager.tick(tick);
         check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Idle creeper emitted light");
-        creeper.ignite();
-        awaitLight(world, manager, tick, pos, 15);
-        creeper.ticksExisted = 3;
-        manager.tick(tick);
-        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Creeper flash did not switch off");
-        options.creeperFlashIntervalTicks = 0;
+        set(net.minecraft.entity.monster.EntityCreeper.class, creeper, "timeSinceIgnited", 14);
+        awaitLight(world, manager, tick, pos, 5);
+        set(net.minecraft.entity.monster.EntityCreeper.class, creeper, "timeSinceIgnited", 28);
+        awaitLight(world, manager, tick, pos, 10);
+        options.creeperLightingQuality = 0;
+        awaitLight(world, manager, tick, pos, 0);
         world.loadedEntityList.clear();
 
         var piston = new net.minecraft.tileentity.TileEntityPiston(Blocks.GLOWSTONE.getDefaultState(),
