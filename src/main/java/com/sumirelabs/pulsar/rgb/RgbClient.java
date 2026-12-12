@@ -121,7 +121,10 @@ public final class RgbClient {
             requested = true;
             RgbNetwork.requestColors();
         }
-        float nextSky = Math.max(0, 15 - world.getSkylightSubtracted()) / 15f;
+        // Recompute the darkening: the client never updates World.skylightSubtracted after loading the world,
+        // so reading it left skylight at full daytime strength all night and washed out colored block light
+        // anywhere open to the sky.
+        float nextSky = Math.max(0, 15 - world.calculateSkylightSubtracted(1f)) / 15f;
         if (skyScale != nextSky || RgbTintBlendMode.current != PulsarConfig.rgbBlendMode) {
             skyScale = nextSky;
             RgbTintBlendMode.current = PulsarConfig.rgbBlendMode;

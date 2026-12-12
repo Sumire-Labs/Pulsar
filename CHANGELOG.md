@@ -55,6 +55,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   has a `dynamic` scenario with moving light sources. `reobfLoadTestJar` builds a driver that runs
   in a modpack client.
 
+### Fixed
+
+- Colored block light no longer washes out to white anywhere open to the sky at night.
+  The client never updates the vanilla sky darkening after loading a world, so RGB
+  tinting treated night skylight as full daylight; Pulsar now recomputes it every tick.
+
 ## [0.7.7-beta] - 2026-12-08 - Fixes for Distant Horizons, Fluidlogged API and moving dynamic lights
 
 ### Changed
