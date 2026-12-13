@@ -383,7 +383,8 @@ public class ScalarBlockEngine extends PulsarEngine {
 
     @Override
     protected void performLightIncrease() {
-        final boolean trackRenderPositions = !this.comparePacketRenderLight;
+        // Render bounds only exist on a client; skip the call per written cell on servers.
+        final boolean trackRenderPositions = this.isClientSide && !this.comparePacketRenderLight;
         long[] queue = this.increaseQueue;
         int queueReadIndex = 0;
         int queueLength = this.increaseQueueInitialLength;
@@ -471,7 +472,9 @@ public class ScalarBlockEngine extends PulsarEngine {
                     continue;
                 }
                 final int destInfo = this.lightInfoAt(destState, offX, offY, offZ);
-                if (blocksSlabBoundary(destInfo, destState, propagate.oppositeOrdinal, offX, offY, offZ))
+                // Only sided blocks can form a slab boundary; test the flag here instead of calling for every block.
+                if ((destInfo & LightInfo.SIDED) != 0
+                    && blocksSlabBoundary(destInfo, destState, propagate.oppositeOrdinal, offX, offY, offZ))
                     continue;
                 final int absorption = LightInfo.absorption(destInfo, destState, propagate.oppositeOrdinal);
 
@@ -508,7 +511,8 @@ public class ScalarBlockEngine extends PulsarEngine {
 
     @Override
     protected void performLightDecrease() {
-        final boolean trackRenderPositions = !this.comparePacketRenderLight;
+        // Render bounds only exist on a client; skip the call per written cell on servers.
+        final boolean trackRenderPositions = this.isClientSide && !this.comparePacketRenderLight;
         long[] queue = this.decreaseQueue;
         long[] increaseQueue = this.increaseQueue;
         int queueReadIndex = 0;

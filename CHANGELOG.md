@@ -66,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   load from a separate, non-required mixin config (`pulsar.compat.mixin.json`); a fix that no
   longer fits is skipped and the game starts without it. Other Celeritas, Nature's Compass,
   Thaumcraft and CBMultipart integrations still stop startup when they cannot be applied.
+- Reduce lighting worker CPU time in RGB mode by about a tenth under frequent block light
+  changes. Workers now unpack and write back only the rows of a section a light update touches,
+  instead of whole sections, and build the gameplay light of a changed chunk eight cells at a time.
+  Servers also no longer collect render update positions that only clients use.
 
 ### Removed
 

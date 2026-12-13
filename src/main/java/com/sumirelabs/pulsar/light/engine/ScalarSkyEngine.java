@@ -396,7 +396,9 @@ public class ScalarSkyEngine extends PulsarEngine {
                 final IBlockState destState = this.getBlockStateFast(sectionIndex, offX & 15, offY & 15, offZ & 15);
                 final boolean air = this.isPlainAir(destState, sectionIndex);
                 final int destInfo = air ? 0 : this.lightInfoAt(destState, offX, offY, offZ);
-                if (blocksSlabBoundary(destInfo, destState, propagate.oppositeOrdinal, offX, offY, offZ))
+                // Only sided blocks can form a slab boundary; test the flag here instead of calling for every block.
+                if ((destInfo & LightInfo.SIDED) != 0
+                    && blocksSlabBoundary(destInfo, destState, propagate.oppositeOrdinal, offX, offY, offZ))
                     continue;
                 final int absorption = air ? 1 : LightInfo.absorption(destInfo, destState, propagate.oppositeOrdinal);
 
@@ -409,7 +411,8 @@ public class ScalarSkyEngine extends PulsarEngine {
                 // proved this is a real change, so setLightLevel's no-op check
                 // and index recompute would be pure overhead here.
                 destinationNibble.set(localIndex, targetLevel);
-                this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
+                if (this.isClientSide)
+                    this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
 
                 if (targetLevel > 1) {
                     if (queueLength >= queue.length) {
@@ -528,7 +531,8 @@ public class ScalarSkyEngine extends PulsarEngine {
 
                 // currentLevel != 0 was checked above — direct write, no no-op guard needed.
                 destinationNibble.set(localIndex, 0);
-                this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
+                if (this.isClientSide)
+                    this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
 
                 // Gate on targetLevel > 0 with targetLevel (upstream): the
                 // level-1 boundary entries are what re-flood the cleared

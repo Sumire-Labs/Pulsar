@@ -10,6 +10,11 @@ import com.sumirelabs.pulsar.light.SWMRNibbleArray;
 public final class RgbStorage {
 
     private static final byte[] FULL_SKY = RgbSnapshot.saturatedPlane();
+    private static final byte[] DARK = new byte[2048];
+    /** Vectorized scan for any nonzero nibble. */
+    private static boolean hasLight(byte[] bytes) {
+        return java.util.Arrays.mismatch(bytes, DARK) >= 0;
+    }
     public final SWMRNibbleArray[][] channels = new SWMRNibbleArray[3][];
     public final boolean[][] empty = new boolean[3][];
     public final int minSection;
@@ -30,6 +35,8 @@ public final class RgbStorage {
     }
     public RgbSnapshot maximumSnapshot(long revision, boolean sky, RgbSnapshot previous) {
         byte[][][] data = new byte[3][channels[0].length][];
+        boolean compatible = previous != null && previous.minSection == minSection
+            && previous.sectionCount() == data[0].length;
         for (int c = 0; c < 3; c++) {
             if (sky)
                 data[c] = resolveSky(channels[c], true);
@@ -37,12 +44,10 @@ public final class RgbStorage {
                 for (int s = 0; s < data[c].length; s++) {
                     SWMRNibbleArray nibble = channels[c][s];
                     byte[] bytes = immutableVisible(nibble);
-                    if (bytes != null)
-                        for (byte value : bytes)
-                            if (value != 0) {
-                                data[c][s] = bytes;
-                                break;
-                            }
+                    // An unchanged section still shows the plane the previous snapshot handed back,
+                    // which is known to hold light; only new bytes need the scan.
+                    if (bytes != null && (compatible && bytes == previous.ownedSection(c, s) || hasLight(bytes)))
+                        data[c][s] = bytes;
                 }
         }
         RgbSnapshot snapshot = RgbSnapshot.captureFrozenMax(minSection, revision, data, previous);
@@ -126,12 +131,8 @@ public final class RgbStorage {
                     result[s] = FULL_SKY;
                 else {
                     byte[] bytes = freeze ? immutableVisible(nibble) : nibble.getVisibleData();
-                    if (bytes != null)
-                        for (byte value : bytes)
-                            if (value != 0) {
-                                result[s] = bytes;
-                                break;
-                            }
+                    if (bytes != null && hasLight(bytes))
+                        result[s] = bytes;
                 }
             } else {
                 if (!resolved) {
@@ -203,16 +204,8 @@ public final class RgbStorage {
             for (int s = 0; s < data[c].length; s++) {
                 SWMRNibbleArray n = channels[c][s];
                 byte[] bytes = n == null ? null : n.getVisibleData();
-                if (bytes != null) {
-                    boolean nonzero = false;
-                    for (byte b : bytes)
-                        if (b != 0) {
-                            nonzero = true;
-                            break;
-                        }
-                    if (nonzero)
-                        data[c][s] = bytes;
-                }
+                if (bytes != null && hasLight(bytes))
+                    data[c][s] = bytes;
             }
         if (canonical == null)
             return new RgbSnapshot(minSection, revision, data);
@@ -220,12 +213,8 @@ public final class RgbStorage {
         for (int i = 0; i < scalar.length; i++)
             if (i < canonical.length && canonical[i] != null) {
                 byte[] bytes = canonical[i].getVisibleData();
-                if (bytes != null)
-                    for (byte b : bytes)
-                        if (b != 0) {
-                            scalar[i] = bytes;
-                            break;
-                        }
+                if (bytes != null && hasLight(bytes))
+                    scalar[i] = bytes;
             }
         return RgbSnapshot.capture(minSection, revision, data, scalar, previous);
     }

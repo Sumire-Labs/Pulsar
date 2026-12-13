@@ -27,7 +27,11 @@ final class PackedRgbCache {
     private final Map<Long, Owned> building = new HashMap<>();
     private final SWMRNibbleArray[][] planes;
     private final int[][] packed;
-    // Cells are 0..4095; 4096/-1 are the empty-range sentinels.
+    // A packed section is filled one 16-cell row at a time, on first touch: sparse edits read and
+    // write a few rows of many sections, and packing all 4096 cells of each dominated their cost.
+    // Four words per section; bit (row & 63) of word (row >> 6), row = cell >> 4.
+    private final long[] packedRows, dirtyRows;
+    // Cells are 0..4095; 4096/-1 are the empty-range sentinels. Bounds the dirty rows to scan.
     private final short[] dirtyMin, dirtyMax;
     private final boolean[] boundChunks = new boolean[25];
 
@@ -38,6 +42,8 @@ final class PackedRgbCache {
         int count = engine.nibbleCache.length;
         planes = new SWMRNibbleArray[3][count];
         packed = new int[count][];
+        packedRows = new long[count * 4];
+        dirtyRows = new long[count * 4];
         dirtyMin = new short[count];
         dirtyMax = new short[count];
         Arrays.fill(dirtyMin, (short) 4096);
@@ -123,17 +129,26 @@ final class PackedRgbCache {
     }
     void discardPacked(int idx) {
         unpack(idx);
-        if (packed[idx] != null) {
-            var pool = PulsarEngine.PACKED_ARRAY_POOL.get();
-            if (pool.size() < 32)
-                pool.addFirst(packed[idx]);
-            packed[idx] = null;
-        }
+        release(idx);
+    }
+    private void release(int idx) {
+        if (packed[idx] == null)
+            return;
+        var pool = PulsarEngine.PACKED_ARRAY_POOL.get();
+        if (pool.size() < 32)
+            pool.addFirst(packed[idx]);
+        packed[idx] = null;
+        int word = idx << 2;
+        packedRows[word] = packedRows[word + 1] = packedRows[word + 2] = packedRows[word + 3] = 0L;
     }
     int read(int idx, int cell) {
         int[] values = packed[idx];
-        if (values != null)
+        if (values != null) {
+            int row = cell >> 4;
+            if ((packedRows[(idx << 2) + (row >> 6)] & 1L << row) == 0)
+                packRow(idx, row, values);
             return values[cell];
+        }
         boolean allZero = true, allFull = true;
         for (int c = 0; c < 3; c++) {
             var nibble = planes[c][idx];
@@ -144,15 +159,40 @@ final class PackedRgbCache {
             return 0;
         if (allFull)
             return PackedRgbLight.ALL_CHANNELS;
-        return materialize(idx)[cell];
+        return row(idx, cell >> 4)[cell];
     }
-    private int[] materialize(int idx) {
+    /** The section's packed values with the given row filled in. Pooled arrays keep stale cells in other rows. */
+    private int[] row(int idx, int row) {
         int[] values = packed[idx];
-        if (values != null)
-            return values;
-        values = PulsarEngine.acquirePackedArray();
-        packPlanes(planes[0][idx], planes[1][idx], planes[2][idx], values);
-        return packed[idx] = values;
+        if (values == null)
+            values = packed[idx] = PulsarEngine.acquirePackedArray();
+        if ((packedRows[(idx << 2) + (row >> 6)] & 1L << row) == 0)
+            packRow(idx, row, values);
+        return values;
+    }
+    private void packRow(int idx, int row, int[] values) {
+        // Read the planes afresh: unpacking can replace a plane's updating array (copy on write).
+        SWMRNibbleArray r = planes[0][idx], g = planes[1][idx], b = planes[2][idx];
+        byte[] rb = partialBytes(r), gb = partialBytes(g), bb = partialBytes(b);
+        int rf = r != null && r.isFullUpdating() ? 255 : 0;
+        int gf = g != null && g.isFullUpdating() ? 255 : 0;
+        int bf = b != null && b.isFullUpdating() ? 255 : 0;
+        for (int i = row << 3, end = i + 8; i < end; i++) {
+            int red = rb == null ? rf : rb[i] & 255;
+            int green = gb == null ? gf : gb[i] & 255;
+            int blue = bb == null ? bf : bb[i] & 255;
+            values[i * 2] = (red & 15) << 16 | (green & 15) << 8 | blue & 15;
+            values[i * 2 + 1] = (red & 240) << 12 | (green & 240) << 4 | blue >>> 4;
+        }
+        packedRows[(idx << 2) + (row >> 6)] |= 1L << row;
+    }
+    /** Whole-section scans need every row. */
+    private int[] packAllRows(int idx) {
+        int[] values = packed[idx];
+        for (int row = 0; row < 256; row++)
+            if ((packedRows[(idx << 2) + (row >> 6)] & 1L << row) == 0)
+                packRow(idx, row, values);
+        return values;
     }
     /** Read-only views: full constants must not be made writable merely to pack them. */
     private static byte[] partialBytes(SWMRNibbleArray nibble) {
@@ -182,10 +222,15 @@ final class PackedRgbCache {
     }
     /** Caller already resolved this section/cell and proved the value changes. */
     void writeChanged(int idx, int cell, int rgb) {
-        materialize(idx)[cell] = rgb;
+        int row = cell >> 4;
+        // The rest of the row must be valid too: it is written back as whole bytes.
+        row(idx, row)[cell] = rgb;
+        dirtyRows[(idx << 2) + (row >> 6)] |= 1L << row;
         dirtyMin[idx] = (short) Math.min(dirtyMin[idx], cell);
         dirtyMax[idx] = (short) Math.max(dirtyMax[idx], cell);
-        engine.postLightUpdate(idx, cell & 15, cell >> 8, cell >> 4 & 15);
+        // Render bounds only exist on a client; these engines also run on servers for every write.
+        if (engine.isClientSide)
+            engine.postLightUpdate(idx, cell & 15, cell >> 8, cell >> 4 & 15);
     }
     void initBlock(int cx, int cy, int cz, boolean initRemoved) {
         if (cy < engine.minLightSection || cy > engine.maxLightSection || engine.getChunkInCache(cx, cz) == null)
@@ -217,10 +262,38 @@ final class PackedRgbCache {
         if (max < min)
             return;
         int[] values = packed[idx];
+        int word = idx << 2, firstRow = min >> 4, lastRow = max >> 4;
         for (int c = 0; c < 3; c++)
-            unpackPlane(planes[c][idx], values, min, max, (2 - c) * 8);
+            unpackRows(planes[c][idx], values, dirtyRows, word, firstRow, lastRow, (2 - c) * 8);
+        for (int w = firstRow >> 6; w <= lastRow >> 6; w++)
+            dirtyRows[word + w] = 0L;
         dirtyMin[idx] = 4096;
         dirtyMax[idx] = -1;
+    }
+    /** Write back only the rows that were written; unwritten rows may never have been packed. */
+    private static void unpackRows(SWMRNibbleArray nibble, int[] values, long[] dirty, int word,
+        int firstRow, int lastRow, int shift) {
+        if (nibble == null)
+            return;
+        boolean full = nibble.isFullUpdating(), writable = false;
+        byte[] bytes = partialBytes(nibble);
+        for (int row = firstRow; row <= lastRow; row++) {
+            if ((dirty[word + (row >> 6)] & 1L << row) == 0)
+                continue;
+            for (int i = row << 3, end = i + 8; i < end; i++) {
+                int next = (values[i * 2] >>> shift & 15) | (values[i * 2 + 1] >>> shift & 15) << 4;
+                int previous = bytes == null ? (full ? 255 : 0) : bytes[i] & 255;
+                if (previous == next)
+                    continue;
+                if (!writable) {
+                    // Detach from visible/shared storage before the first real change.
+                    nibble.markDirtyAll();
+                    bytes = nibble.getUpdatingStorage();
+                    writable = true;
+                }
+                bytes[i] = (byte) next;
+            }
+        }
     }
     static void unpackPlane(SWMRNibbleArray nibble, int[] values, int min, int max, int shift) {
         if (nibble == null)
@@ -262,7 +335,7 @@ final class PackedRgbCache {
     }
     boolean full(int idx) {
         if (packed[idx] != null) {
-            for (int value : packed[idx])
+            for (int value : packAllRows(idx))
                 if (value != PackedRgbLight.ALL_CHANNELS)
                     return false;
             return true;
@@ -274,7 +347,7 @@ final class PackedRgbCache {
     }
     boolean zero(int idx) {
         if (packed[idx] != null) {
-            for (int value : packed[idx])
+            for (int value : packAllRows(idx))
                 if (value != 0)
                     return false;
             return true;
@@ -290,12 +363,7 @@ final class PackedRgbCache {
         for (int idx = 0; idx < packed.length; idx++) {
             // Range construction does not publish each halo; retain its updating data privately.
             unpack(idx);
-            if (packed[idx] != null) {
-                var pool = PulsarEngine.PACKED_ARRAY_POOL.get();
-                if (pool.size() < 32)
-                    pool.addFirst(packed[idx]);
-                packed[idx] = null;
-            }
+            release(idx);
         }
         for (var plane : planes)
             Arrays.fill(plane, null);

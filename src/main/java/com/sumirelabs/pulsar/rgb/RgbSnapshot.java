@@ -189,13 +189,7 @@ public final class RgbSnapshot {
                 else if (r == null && g == null)
                     canonical[s] = b;
                 else {
-                    byte[] projected = new byte[2048];
-                    for (int i = 0; i < projected.length; i++) {
-                        int rv = r == null ? 0 : r[i] & 255, gv = g == null ? 0 : g[i] & 255,
-                            bv = b == null ? 0 : b[i] & 255;
-                        projected[i] = (byte) (Math.max(rv & 15, Math.max(gv & 15, bv & 15))
-                            | Math.max(rv & 240, Math.max(gv & 240, bv & 240)));
-                    }
+                    byte[] projected = maxNibbles(r, g, b);
                     canonical[s] = java.util.Arrays.equals(projected, r)
                         ? r
                         : java.util.Arrays.equals(projected, g)
@@ -207,6 +201,31 @@ public final class RgbSnapshot {
             }
         }
         return new RgbSnapshot(minSection, revision, owned, canonical, false, true);
+    }
+    private static final java.lang.invoke.VarHandle LONGS = java.lang.invoke.MethodHandles
+        .byteArrayViewVarHandle(long[].class, java.nio.ByteOrder.LITTLE_ENDIAN);
+    private static final long LOW_NIBBLES = 0x0F0F0F0F0F0F0F0FL, CARRY = 0x1010101010101010L;
+
+    /** Per-cell maximum of three nibble planes, sixteen cells per step. A null plane is dark. */
+    static byte[] maxNibbles(byte[] r, byte[] g, byte[] b) {
+        byte[] result = new byte[2048];
+        for (int i = 0; i < 2048; i += 8) {
+            long rv = r == null ? 0L : (long) LONGS.get(r, i);
+            long gv = g == null ? 0L : (long) LONGS.get(g, i);
+            long bv = b == null ? 0L : (long) LONGS.get(b, i);
+            LONGS.set(result, i, maxNibbles(maxNibbles(rv, gv), bv));
+        }
+        return result;
+    }
+    private static long maxNibbles(long a, long b) {
+        return maxLowNibbles(a & LOW_NIBBLES, b & LOW_NIBBLES)
+            | maxLowNibbles(a >>> 4 & LOW_NIBBLES, b >>> 4 & LOW_NIBBLES) << 4;
+    }
+    /** Both inputs hold one value 0..15 per byte. */
+    private static long maxLowNibbles(long a, long b) {
+        // Bit 4 of each byte survives the subtraction exactly where a >= b; no byte borrows from the next.
+        long aWins = (((a | CARRY) - b & CARRY) >>> 4) * 0x0F;
+        return a & aWins | b & ~aWins;
     }
     private static byte[] retain(byte[] live, byte[] previous) {
         return retain(live, previous, false);

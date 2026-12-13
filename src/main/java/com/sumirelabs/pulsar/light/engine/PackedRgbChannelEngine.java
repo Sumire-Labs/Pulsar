@@ -188,7 +188,8 @@ abstract class PackedRgbChannelEngine extends PulsarEngine {
                 IBlockState state = getBlockStateFast(idx, nx & 15, ny & 15, nz & 15);
                 boolean air = isPlainAir(state, idx);
                 int info = air ? plainAirInfo() : lightInfoAt(state, nx, ny, nz);
-                if (blocksSlabBoundary(info, state, direction.oppositeOrdinal, nx, ny, nz))
+                if ((info & LightInfo.SIDED) != 0
+                    && blocksSlabBoundary(info, state, direction.oppositeOrdinal, nx, ny, nz))
                     continue;
                 int candidate = air
                     ? possible
