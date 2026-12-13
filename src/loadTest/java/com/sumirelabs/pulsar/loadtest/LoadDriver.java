@@ -553,6 +553,46 @@ public final class LoadDriver {
         }
     }
 
+    /**
+     * Checks a captured volume against the blocks alone: cells brighter than any neighbour, the sky or their
+     * own emission can explain (stale), and cells darker than a neighbour should have made them (missed).
+     */
+    private void audit(String name, byte[] light, boolean sky) {
+        int side = VERIFY_HALF * 2, height = VERIFY_MAX_Y - VERIFY_MIN_Y, stale = 0, missed = 0;
+        byte[] opacity = new byte[light.length], own = new byte[light.length];
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < light.length; i++) {
+            int x = this.verifyX - VERIFY_HALF + i / (side * height), y = VERIFY_MIN_Y + i % height,
+                z = this.verifyZ - VERIFY_HALF + i / height % side;
+            IBlockState state = this.world.getBlockState(pos.setPos(x, y, z));
+            opacity[i] = (byte) Math.min(15, Math.max(1, state.getLightOpacity(this.world, pos)));
+            own[i] = (byte) (sky ? (this.world.canSeeSky(pos) ? 15 : 0) : state.getLightValue(this.world, pos));
+        }
+        int[] steps = { 1, -1, height, -height, side * height, -side * height };
+        StringBuilder examples = new StringBuilder();
+        for (int i = 0; i < light.length; i++) {
+            int y = i % height, z = i / height % side, x = i / (side * height);
+            if (y == 0 || y == height - 1 || z == 0 || z == side - 1 || x == 0 || x == side - 1)
+                continue;
+            int best = 0;
+            for (int step : steps)
+                best = Math.max(best, light[i + step]);
+            int expected = Math.max(own[i], best - opacity[i]);
+            if (light[i] == expected)
+                continue;
+            if (light[i] > expected)
+                stale++;
+            else
+                missed++;
+            if (stale + missed <= 10)
+                examples.append(String.format(" (%d,%d,%d %s light=%d expected=%d own=%d)", this.verifyX - VERIFY_HALF + x,
+                    VERIFY_MIN_Y + y, this.verifyZ - VERIFY_HALF + z,
+                    this.world.getBlockState(pos.setPos(this.verifyX - VERIFY_HALF + x, VERIFY_MIN_Y + y,
+                        this.verifyZ - VERIFY_HALF + z)).getBlock().getRegistryName().getPath(), light[i], expected, own[i]));
+        }
+        log("light audit %s stale=%d missed=%d%s", name, stale, missed, examples);
+    }
+
     private String chunkKind(int cx, int cz) {
         try {
             Object chunk = this.world.getChunk(cx, cz);
@@ -573,6 +613,7 @@ public final class LoadDriver {
     /** {different, brighter before the relight, darker before the relight}; logs a few positions. */
     private int[] compare(String name, byte[] before, byte[] after) {
         int side = VERIFY_HALF * 2, height = VERIFY_MAX_Y - VERIFY_MIN_Y, brighter = 0, darker = 0;
+        StringBuilder dump = new StringBuilder("lane,x,y,z,incremental,relit,block,opacity,height\n");
         java.util.TreeMap<String, Integer> byChunk = new java.util.TreeMap<>(), byDiff = new java.util.TreeMap<>(), byBlock = new java.util.TreeMap<>(), byY = new java.util.TreeMap<>();
         for (int i = 0; i < before.length; i++) {
             if (before[i] == after[i])
@@ -588,6 +629,11 @@ public final class LoadDriver {
                 byDiff.merge(String.format("%2d->%2d", before[i], after[i]), 1, Integer::sum);
                 byBlock.merge(String.valueOf(this.world.getBlockState(p).getBlock().getRegistryName()), 1, Integer::sum);
                 byY.merge(String.format("%3d", by >> 3 << 3), 1, Integer::sum);
+                IBlockState st = this.world.getBlockState(p);
+                dump.append(name).append(',').append(bx).append(',').append(by).append(',').append(bz).append(',')
+                    .append(before[i]).append(',').append(after[i]).append(',').append(st.getBlock().getRegistryName())
+                    .append(',').append(st.getLightOpacity(this.world, p)).append(',')
+                    .append(this.world.getHeight(bx, bz)).append('\n');
             }
             if (brighter + darker <= 6) {
                 BlockPos pos = new BlockPos(this.verifyX - VERIFY_HALF + i / (side * height),
@@ -597,6 +643,13 @@ public final class LoadDriver {
                     this.world.getBlockState(pos.down()).getBlock().getRegistryName());
             }
         }
+        try {
+            Files.writeString(this.out.resolveSibling("pulsar-light-mismatch-" + this.label + "-" + name + ".csv"), dump,
+                StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            log("mismatch dump failed: %s", e);
+        }
+        log("light check %s player=%d,%d", name, this.verifyX, this.verifyZ);
         log("light check %s byChunk=%s", name, byChunk);
         log("light check %s byDiff=%s", name, byDiff);
         log("light check %s byBlock=%s", name, byBlock);
@@ -630,6 +683,10 @@ public final class LoadDriver {
                 this.relightCheckedArea();
             }
             default -> {
+                this.audit("sky incremental", this.verifySky, true);
+                this.audit("sky relit", this.verifySky2, true);
+                this.audit("block incremental", this.verifyBlock, false);
+                this.audit("block relit", this.verifyBlock2, false);
                 int[] s = this.compare("sky", this.verifySky, this.verifySky2);
                 int[] b = this.compare("block", this.verifyBlock, this.verifyBlock2);
                 String json = this.pendingJson.substring(0, this.pendingJson.length() - 1) + String.format(Locale.ROOT,
