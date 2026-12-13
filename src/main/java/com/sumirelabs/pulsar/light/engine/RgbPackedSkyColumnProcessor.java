@@ -243,9 +243,11 @@ final class RgbPackedSkyColumnProcessor {
     }
     /**
      * Removes the column's old light below a change. Old direct values can have any color
-     * now, so they are not recognizable by value; remove everything the old column could
-     * have reached, i.e. down to the first unchanged block that stops direct sky. The
-     * direct pass and the decrease seeds restore whatever is still lit.
+     * now, so they are not recognizable by value; remove every lit cell down to the first
+     * dark one. The walk must not stop at a block that stops direct sky: block states are
+     * read live, so that block can be a replacement whose own notification is still queued,
+     * with the old direct light stored in and below it. The direct pass and the decrease
+     * seeds restore whatever is still lit.
      */
     private void decreaseColumn(int x, int top, int bottom, int z, IntSet positions) {
         // Everything above the highest change is unchanged, so without direct sky there now,
@@ -253,23 +255,14 @@ final class RgbPackedSkyColumnProcessor {
         if (directAt(x, top + 1, z) == 0)
             return;
         long directions = PulsarEngine.AxisDirection.POSITIVE_Y.everythingButThisDirection;
-        int aboveInfo = engine.lightInfoAt(engine.getBlockState(x, top + 1, z), x, top + 1, z);
-        boolean aboveChanged = false;
         for (int y = top; y >= engine.minLightSection << 4; y--) {
             checkNull(x >> 4, y >> 4, z >> 4, true);
             int idx = index(x >> 4, y >> 4, z >> 4);
             if (engine.nibbleCache[idx] == null) {
-                aboveInfo = AIR_INFO;
-                aboveChanged = false;
                 y &= ~15;
                 continue;
             }
-            int info = engine.lightInfoAt(engine.getBlockState(x, y, z), x, y, z);
             boolean changed = positions.contains(y << 8 | (z & 15) << 4 | x & 15);
-            // A boundary involving a changed block may have passed direct sky before the change.
-            if (!changed && !aboveChanged && !LightInfo.canExtrudeDirectSky(15, aboveInfo, info))
-                break;
-            aboveChanged = changed;
             int current = engine.getLightLevel(x, y, z);
             if (current == 0)
                 break;
@@ -281,14 +274,11 @@ final class RgbPackedSkyColumnProcessor {
                 // direct sky stays at or below the new value from here down.
                 if (y < bottom)
                     break;
-                aboveInfo = info;
-                aboveChanged = changed;
                 continue;
             }
             // A changed cell can also have lit cells above it, as checkBlock would have decreased.
             engine.appendToDecreaseQueue(engine.entry(x, y, z, stale,
                 changed ? PulsarEngine.ALL_DIRECTIONS_BITSET : directions, 0));
-            aboveInfo = info;
         }
     }
     private void applyDelayed() {

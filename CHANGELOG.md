@@ -79,6 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- RGB mode no longer leaves full skylight in and below a block placed under open sky
+  when several blocks in the same column change in quick succession.
 - Colored block light no longer washes out to white anywhere open to the sky at night.
   The client never updates the vanilla sky darkening after loading a world, so RGB
   tinting treated night skylight as full daylight; Pulsar now recomputes it every tick.
