@@ -108,6 +108,12 @@ public final class LoadDriver {
     private long gcCountStart;
     private long gcTimeStart;
     private long wallStart;
+    // Optional check after the run: incremental light must equal a full relight of the same blocks.
+    private final boolean verifyLight = Boolean.getBoolean(P + "verifyLight");
+    private static final int VERIFY_SETTLE_TICKS = 100;
+    private String pendingJson;
+    private int verifyTick = -1, verifyX, verifyZ;
+    private byte[] verifySky, verifyBlock;
     private long serverThreadId;
     private boolean done;
 
@@ -226,6 +232,8 @@ public final class LoadDriver {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public void tickEnd(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END && this.verifyTick >= 0)
+            this.verify();
         if (event.phase != TickEvent.Phase.END || this.done)
             return;
         long elapsed = System.nanoTime() - this.tickStart;
@@ -485,6 +493,120 @@ public final class LoadDriver {
             work[0], work[1], work[2], work[3], work[4], work[5],
             tasks == 0 ? 0 : pulsarCpu / 1e3 / tasks, positions == 0 ? 0 : pulsarCpu / 1e3 / positions);
         json = json.substring(0, json.length() - 1) + toggleJson + waitJson + workJson + "}";
+        if (this.verifyLight && this.verifyTick < 0 && this.pendingJson == null) {
+            // Stop driving, let the queues drain, then compare against a full relight.
+            this.pendingJson = json;
+            this.verifyTick = 0;
+            this.verifyX = (int) this.players.get(0).posX;
+            this.verifyZ = (int) this.players.get(0).posZ;
+            return;
+        }
+        this.report(json);
+    }
+
+    private static final int VERIFY_HALF = 64, VERIFY_MIN_Y = 40, VERIFY_MAX_Y = 120;
+
+    private byte[] captureLight(EnumSkyBlock type) {
+        int side = VERIFY_HALF * 2, height = VERIFY_MAX_Y - VERIFY_MIN_Y;
+        byte[] light = new byte[side * side * height];
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        int i = 0;
+        for (int x = 0; x < side; x++)
+            for (int z = 0; z < side; z++)
+                for (int y = 0; y < height; y++)
+                    light[i++] = (byte) this.world.getLightFor(type,
+                        pos.setPos(this.verifyX - VERIFY_HALF + x, VERIFY_MIN_Y + y, this.verifyZ - VERIFY_HALF + z));
+        return light;
+    }
+
+    private static int mismatches(byte[] a, byte[] b) {
+        int count = 0;
+        for (int i = 0; i < a.length; i++)
+            if (a[i] != b[i])
+                count++;
+        return count;
+    }
+
+    /** Pulsar has no queued light work, by reflection so the driver still runs without Pulsar. */
+    private boolean lightIdle() {
+        try {
+            Object manager = this.world.getClass().getMethod("pulsar$getLightManager").invoke(this.world);
+            return manager == null || !(boolean) manager.getClass().getMethod("hasUpdates").invoke(manager);
+        } catch (ReflectiveOperationException | LinkageError absent) {
+            return true;
+        }
+    }
+
+    private void relightCheckedArea() {
+        int minC = (this.verifyX - VERIFY_HALF >> 4) - 1, maxC = (this.verifyX + VERIFY_HALF >> 4) + 1;
+        int minZ = (this.verifyZ - VERIFY_HALF >> 4) - 1, maxZ = (this.verifyZ + VERIFY_HALF >> 4) + 1;
+        for (int cx = minC; cx <= maxC; cx++)
+            for (int cz = minZ; cz <= maxZ; cz++)
+                this.server.getCommandManager().executeCommand(this.server, "pulsar relight " + cx + " " + cz);
+    }
+
+    /** {different, brighter before the relight, darker before the relight}; logs a few positions. */
+    private int[] compare(String name, byte[] before, byte[] after) {
+        int side = VERIFY_HALF * 2, height = VERIFY_MAX_Y - VERIFY_MIN_Y, brighter = 0, darker = 0;
+        for (int i = 0; i < before.length; i++) {
+            if (before[i] == after[i])
+                continue;
+            if (before[i] > after[i])
+                brighter++;
+            else
+                darker++;
+            if (brighter + darker <= 6) {
+                BlockPos pos = new BlockPos(this.verifyX - VERIFY_HALF + i / (side * height),
+                    VERIFY_MIN_Y + i % height, this.verifyZ - VERIFY_HALF + i / height % side);
+                log("light check %s: %s incremental=%d relit=%d block=%s below=%s", name, pos, before[i], after[i],
+                    this.world.getBlockState(pos).getBlock().getRegistryName(),
+                    this.world.getBlockState(pos.down()).getBlock().getRegistryName());
+            }
+        }
+        return new int[] { brighter + darker, brighter, darker };
+    }
+
+    private int verifyPhase, verifyIdle;
+    private byte[] verifySky2, verifyBlock2;
+
+    private void verify() {
+        int at = this.verifyTick++;
+        this.verifyIdle = this.lightIdle() ? this.verifyIdle + 1 : 0;
+        // Capture only once the queues have stayed empty; give up waiting after a long backlog.
+        if (at < VERIFY_SETTLE_TICKS || this.verifyIdle < 60 && at < 4000)
+            return;
+        log("light check: phase %d settled after %d ticks (idle %d)", this.verifyPhase, at, this.verifyIdle);
+        byte[] sky = this.captureLight(EnumSkyBlock.SKY), block = this.captureLight(EnumSkyBlock.BLOCK);
+        this.verifyTick = 0;
+        this.verifyIdle = 0;
+        switch (this.verifyPhase++) {
+            case 0 -> {
+                this.verifySky = sky;
+                this.verifyBlock = block;
+                this.relightCheckedArea();
+            }
+            case 1 -> {
+                // A second relight shows how much two full relights differ from each other.
+                this.verifySky2 = sky;
+                this.verifyBlock2 = block;
+                this.relightCheckedArea();
+            }
+            default -> {
+                int[] s = this.compare("sky", this.verifySky, this.verifySky2);
+                int[] b = this.compare("block", this.verifyBlock, this.verifyBlock2);
+                String json = this.pendingJson.substring(0, this.pendingJson.length() - 1) + String.format(Locale.ROOT,
+                    ",\"lightCheckCells\":%d,\"skyMismatches\":%d,\"skyBrighter\":%d,\"skyDarker\":%d,"
+                        + "\"blockMismatches\":%d,\"blockBrighter\":%d,\"blockDarker\":%d,"
+                        + "\"skyRelightNoise\":%d,\"blockRelightNoise\":%d}",
+                    sky.length, s[0], s[1], s[2], b[0], b[1], b[2],
+                    mismatches(this.verifySky2, sky), mismatches(this.verifyBlock2, block));
+                this.verifyTick = -1;
+                this.report(json);
+            }
+        }
+    }
+
+    private void report(String json) {
         log("RESULT %s", json);
         try {
             Files.writeString(this.out, json + System.lineSeparator(), StandardCharsets.UTF_8,
