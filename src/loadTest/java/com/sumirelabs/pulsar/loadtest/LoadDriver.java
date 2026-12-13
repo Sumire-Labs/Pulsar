@@ -422,8 +422,23 @@ public final class LoadDriver {
         }
     }
 
+    /** Pulsar's accepted lighting work, by reflection for the same reason. */
+    private static long[] lightWork(boolean reset) {
+        try {
+            Class<?> work = Class.forName("com.sumirelabs.pulsar.light.LightWork");
+            if (reset) {
+                work.getMethod("reset").invoke(null);
+                return null;
+            }
+            return (long[]) work.getMethod("summary").invoke(null);
+        } catch (ReflectiveOperationException | LinkageError absent) {
+            return null;
+        }
+    }
+
     private void beginMeasure() {
         captureWaits(true);
+        lightWork(true);
         ThreadMXBean threads = ManagementFactory.getThreadMXBean();
         this.serverThreadId = Thread.currentThread().getId();
         this.cpuServerStart = threads.getThreadCpuTime(this.serverThreadId);
@@ -462,7 +477,14 @@ public final class LoadDriver {
         String waitJson = waits == null ? "" : String.format(Locale.ROOT,
             ",\"dynamicCaptures\":%d,\"dynamicWaitP50Ticks\":%d,\"dynamicWaitP95Ticks\":%d,\"dynamicWaitP99Ticks\":%d,\"dynamicWaitMaxTicks\":%d",
             waits[0], waits[1], waits[2], waits[3], waits[4]);
-        json = json.substring(0, json.length() - 1) + toggleJson + waitJson + "}";
+        long[] work = lightWork(false);
+        long tasks = work == null ? 0 : work[0] + work[1], positions = work == null ? 0 : work[2] + work[3];
+        String workJson = work == null ? "" : String.format(Locale.ROOT,
+            ",\"skyTasks\":%d,\"blockTasks\":%d,\"skyPositions\":%d,\"blockPositions\":%d,\"initialLights\":%d,"
+                + "\"edgeSections\":%d,\"workerUsPerTask\":%.2f,\"workerUsPerPosition\":%.2f",
+            work[0], work[1], work[2], work[3], work[4], work[5],
+            tasks == 0 ? 0 : pulsarCpu / 1e3 / tasks, positions == 0 ? 0 : pulsarCpu / 1e3 / positions);
+        json = json.substring(0, json.length() - 1) + toggleJson + waitJson + workJson + "}";
         log("RESULT %s", json);
         try {
             Files.writeString(this.out, json + System.lineSeparator(), StandardCharsets.UTF_8,

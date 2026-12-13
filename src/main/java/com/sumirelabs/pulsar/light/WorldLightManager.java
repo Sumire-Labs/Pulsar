@@ -754,6 +754,8 @@ public final class WorldLightManager {
         try {
             if (!this.initialLighting.prepareTask(task, sky))
                 return;
+            if (!this.world.isRemote)
+                LightWork.record(task, sky);
             if (this.usesAuthoritativeClientLight(sky)) {
                 if (task.initialLightChunk != null)
                     this.initialLighting.completeInitial(task,
