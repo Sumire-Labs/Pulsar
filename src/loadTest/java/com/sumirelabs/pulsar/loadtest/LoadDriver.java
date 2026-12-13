@@ -101,6 +101,7 @@ public final class LoadDriver {
     private long[] durations;
     private int tick;
     private long tickStart;
+    private long calibrationNanos, calibrationSink;
     private long chunkPackets;
     private long measuredChunkPackets;
     private long cpuServerStart;
@@ -239,6 +240,18 @@ public final class LoadDriver {
         long elapsed = System.nanoTime() - this.tickStart;
         this.drain();
         int index = this.tick - this.warmupTicks;
+        // A fixed amount of work per tick, timed outside the tick: how fast this machine ran
+        // a known load during this run, so CPU times of different runs can be compared.
+        long calibrationStart = System.nanoTime();
+        long x = 88172645463325252L;
+        for (int i = 0; i < 200_000; i++) {
+            x ^= x << 13;
+            x ^= x >>> 7;
+            x ^= x << 17;
+        }
+        this.calibrationSink += x;
+        if (index >= 0 && index < this.measureTicks)
+            this.calibrationNanos += System.nanoTime() - calibrationStart;
         if (index >= 0 && index < this.measureTicks)
             this.trackToggles(index);
         if (index >= 0 && index < this.measureTicks)
@@ -435,6 +448,7 @@ public final class LoadDriver {
         try {
             Class<?> work = Class.forName("com.sumirelabs.pulsar.light.LightWork");
             if (reset) {
+                work.getMethod("time", boolean.class).invoke(null, true);
                 work.getMethod("reset").invoke(null);
                 return null;
             }
@@ -489,10 +503,12 @@ public final class LoadDriver {
         long tasks = work == null ? 0 : work[0] + work[1], positions = work == null ? 0 : work[2] + work[3];
         String workJson = work == null ? "" : String.format(Locale.ROOT,
             ",\"skyTasks\":%d,\"blockTasks\":%d,\"skyPositions\":%d,\"blockPositions\":%d,\"initialLights\":%d,"
-                + "\"edgeSections\":%d,\"workerUsPerTask\":%.2f,\"workerUsPerPosition\":%.2f",
+                + "\"edgeSections\":%d,\"workerUsPerTask\":%.2f,\"workerUsPerPosition\":%.2f,\"workerBusyS\":%.3f,\"busyUsPerPosition\":%.2f",
             work[0], work[1], work[2], work[3], work[4], work[5],
-            tasks == 0 ? 0 : pulsarCpu / 1e3 / tasks, positions == 0 ? 0 : pulsarCpu / 1e3 / positions);
-        json = json.substring(0, json.length() - 1) + toggleJson + waitJson + workJson + "}";
+            tasks == 0 ? 0 : pulsarCpu / 1e3 / tasks, positions == 0 ? 0 : pulsarCpu / 1e3 / positions,
+            work[6] / 1e9, positions == 0 ? 0 : work[6] / 1e3 / positions);
+        json = json.substring(0, json.length() - 1) + toggleJson + waitJson + workJson
+            + String.format(Locale.ROOT, ",\"calibrationMs\":%.2f}", this.calibrationNanos / 1e6);
         if (this.verifyLight && this.verifyTick < 0 && this.pendingJson == null) {
             // Stop driving, let the queues drain, then compare against a full relight.
             this.pendingJson = json;

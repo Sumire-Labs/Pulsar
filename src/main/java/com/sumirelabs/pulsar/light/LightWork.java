@@ -14,8 +14,11 @@ import java.util.concurrent.atomic.LongAdder;
 public final class LightWork {
 
     private static final int SKY_TASKS = 0, BLOCK_TASKS = 1, SKY_POSITIONS = 2, BLOCK_POSITIONS = 3,
-        INITIAL_LIGHTS = 4, EDGE_SECTIONS = 5;
-    private static final LongAdder[] COUNTS = new LongAdder[6];
+        INITIAL_LIGHTS = 4, EDGE_SECTIONS = 5, BUSY_NANOS = 6;
+    private static final LongAdder[] COUNTS = new LongAdder[7];
+    // Thread CPU time on Windows is charged in whole timer ticks, which misjudges short bursts;
+    // the load test turns this on to time tasks with the monotonic clock instead.
+    private static volatile boolean timed;
 
     static {
         for (int i = 0; i < COUNTS.length; i++)
@@ -35,12 +38,24 @@ public final class LightWork {
             COUNTS[EDGE_SECTIONS].add(edges.size());
     }
 
+    public static void time(boolean enabled) {
+        timed = enabled;
+    }
+
+    static long started() {
+        return timed ? System.nanoTime() | 1L : 0L;
+    }
+
+    static void finished(long started) {
+        COUNTS[BUSY_NANOS].add(System.nanoTime() - started);
+    }
+
     public static void reset() {
         for (LongAdder count : COUNTS)
             count.reset();
     }
 
-    /** {skyTasks, blockTasks, skyPositions, blockPositions, initialLights, edgeSections}. */
+    /** {skyTasks, blockTasks, skyPositions, blockPositions, initialLights, edgeSections, busyNanos}. */
     public static long[] summary() {
         long[] result = new long[COUNTS.length];
         for (int i = 0; i < result.length; i++)

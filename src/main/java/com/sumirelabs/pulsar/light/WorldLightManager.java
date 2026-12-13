@@ -749,13 +749,16 @@ public final class WorldLightManager {
         if (paletteGuard)
             com.sumirelabs.pulsar.rgb.RgbReloadBarrier.enterLighting();
         // Range relights only run on server worlds; clients have one consumer.
+        long workStarted = 0L;
         if (!this.world.isRemote)
             this.lightingGate.readLock().lock();
         try {
             if (!this.initialLighting.prepareTask(task, sky))
                 return;
-            if (!this.world.isRemote)
+            if (!this.world.isRemote) {
                 LightWork.record(task, sky);
+                workStarted = LightWork.started();
+            }
             if (this.usesAuthoritativeClientLight(sky)) {
                 if (task.initialLightChunk != null)
                     this.initialLighting.completeInitial(task,
@@ -848,6 +851,8 @@ public final class WorldLightManager {
             this.initialLighting.fail(task, failure);
             throw failure;
         } finally {
+            if (workStarted != 0L)
+                LightWork.finished(workStarted);
             if (!this.world.isRemote)
                 this.lightingGate.readLock().unlock();
             if (paletteGuard)
