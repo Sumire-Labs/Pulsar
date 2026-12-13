@@ -13,6 +13,7 @@
     "MixinBlockStairsFaceLight",
     "MixinBlockStateImplementation",
     "MixinBlockStateContainerSamples",
+    "MixinBlockStateContainerGrowth",
     "MixinFluidSectionHint",
     "MixinChunk",
     "MixinRgbChunk",

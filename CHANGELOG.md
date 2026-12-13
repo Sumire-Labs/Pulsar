@@ -79,6 +79,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Light no longer leaks into solid blocks, and stays there, when a chunk section gains a
+  new kind of block while its lighting is being updated. Vanilla grows a section's block
+  storage in place, briefly showing it as air to the lighting threads; Pulsar now grows it
+  off to the side and swaps it in.
 - RGB mode no longer leaves full skylight in and below a block placed under open sky
   when several blocks in the same column change in quick succession.
 - Colored block light no longer washes out to white anywhere open to the sky at night.
