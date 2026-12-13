@@ -537,6 +537,15 @@ public final class LoadDriver {
         }
     }
 
+    private String chunkKind(int cx, int cz) {
+        try {
+            Object chunk = this.world.getChunk(cx, cz);
+            return chunk.getClass().getMethod("pulsar$getRgbSkyStorage").invoke(chunk) != null ? "colored" : "white";
+        } catch (ReflectiveOperationException | LinkageError absent) {
+            return "?";
+        }
+    }
+
     private void relightCheckedArea() {
         int minC = (this.verifyX - VERIFY_HALF >> 4) - 1, maxC = (this.verifyX + VERIFY_HALF >> 4) + 1;
         int minZ = (this.verifyZ - VERIFY_HALF >> 4) - 1, maxZ = (this.verifyZ + VERIFY_HALF >> 4) + 1;
@@ -548,6 +557,7 @@ public final class LoadDriver {
     /** {different, brighter before the relight, darker before the relight}; logs a few positions. */
     private int[] compare(String name, byte[] before, byte[] after) {
         int side = VERIFY_HALF * 2, height = VERIFY_MAX_Y - VERIFY_MIN_Y, brighter = 0, darker = 0;
+        java.util.TreeMap<String, Integer> byChunk = new java.util.TreeMap<>(), byDiff = new java.util.TreeMap<>(), byBlock = new java.util.TreeMap<>(), byY = new java.util.TreeMap<>();
         for (int i = 0; i < before.length; i++) {
             if (before[i] == after[i])
                 continue;
@@ -555,6 +565,14 @@ public final class LoadDriver {
                 brighter++;
             else
                 darker++;
+            {
+                int bx = this.verifyX - VERIFY_HALF + i / (side * height), by = VERIFY_MIN_Y + i % height, bz = this.verifyZ - VERIFY_HALF + i / height % side;
+                BlockPos p = new BlockPos(bx, by, bz);
+                byChunk.merge(String.format("%3d,%3d %s", bx >> 4, bz >> 4, this.chunkKind(bx >> 4, bz >> 4)), 1, Integer::sum);
+                byDiff.merge(String.format("%2d->%2d", before[i], after[i]), 1, Integer::sum);
+                byBlock.merge(String.valueOf(this.world.getBlockState(p).getBlock().getRegistryName()), 1, Integer::sum);
+                byY.merge(String.format("%3d", by >> 3 << 3), 1, Integer::sum);
+            }
             if (brighter + darker <= 6) {
                 BlockPos pos = new BlockPos(this.verifyX - VERIFY_HALF + i / (side * height),
                     VERIFY_MIN_Y + i % height, this.verifyZ - VERIFY_HALF + i / height % side);
@@ -563,6 +581,10 @@ public final class LoadDriver {
                     this.world.getBlockState(pos.down()).getBlock().getRegistryName());
             }
         }
+        log("light check %s byChunk=%s", name, byChunk);
+        log("light check %s byDiff=%s", name, byDiff);
+        log("light check %s byBlock=%s", name, byBlock);
+        log("light check %s byY=%s", name, byY);
         return new int[] { brighter + darker, brighter, darker };
     }
 
