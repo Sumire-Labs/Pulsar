@@ -111,6 +111,12 @@ public final class LoadDriver {
     private long wallStart;
     // Optional check after the run: incremental light must equal a full relight of the same blocks.
     private final boolean verifyLight = Boolean.getBoolean(P + "verifyLight");
+    // Optional: how long after each tick ends the lighting queues take to run dry.
+    private final boolean drainTimes = Boolean.getBoolean(P + "drainTimes");
+    private long[] drainNanos;
+    private int drainOverTick;
+    private volatile long drainFrom;
+    private volatile int drainIndex;
     private static final int VERIFY_SETTLE_TICKS = 100;
     private String pendingJson;
     private int verifyTick = -1, verifyX, verifyZ;
@@ -133,6 +139,8 @@ public final class LoadDriver {
     public void preInit(net.minecraftforge.fml.common.event.FMLPreInitializationEvent event) {
         if (Boolean.getBoolean("pulsar.loadTest") && event.getSide().isClient() && "toggle".equals(this.scenario))
             MinecraftForge.EVENT_BUS.register(new ClientProbe());
+        if (Boolean.getBoolean("pulsar.loadTest") && event.getSide().isClient() && "dig".equals(this.scenario))
+            MinecraftForge.EVENT_BUS.register(new DigProbe());
     }
 
     @SubscribeEvent
@@ -443,6 +451,68 @@ public final class LoadDriver {
         }
     }
 
+    /** After Pulsar hands the tick's block changes to its workers at the overworld's tick end. */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void worldTickEnd(TickEvent.WorldTickEvent event) {
+        if (event.phase == TickEvent.Phase.END && event.world == this.world && !this.done)
+            this.markDrainStart(this.tick - this.warmupTicks);
+    }
+
+    private void markDrainStart(int index) {
+        if (!this.drainTimes || index < 0 || index >= this.measureTicks)
+            return;
+        if (this.drainNanos == null) {
+            this.drainNanos = new long[this.measureTicks];
+            this.startDrainSampler();
+        }
+        long now = System.nanoTime(), from = this.drainFrom;
+        if (from != 0L) {
+            // The previous tick's light was still running when this tick ended.
+            this.drainNanos[this.drainIndex] = now - from;
+            this.drainOverTick++;
+        }
+        this.drainIndex = index;
+        this.drainFrom = now;
+    }
+
+    private void startDrainSampler() {
+        List<Object> queues = new ArrayList<>();
+        java.lang.reflect.Method hasWork;
+        try {
+            Object manager = this.world.getClass().getMethod("pulsar$getLightManager").invoke(this.world);
+            for (String name : new String[] { "skyQueue", "blockQueue" }) {
+                var field = manager.getClass().getDeclaredField(name);
+                field.setAccessible(true);
+                if (field.get(manager) != null)
+                    queues.add(field.get(manager));
+            }
+            hasWork = Class.forName("com.sumirelabs.pulsar.light.LightQueue").getMethod("hasWork");
+        } catch (ReflectiveOperationException | LinkageError absent) {
+            return;
+        }
+        Thread sampler = new Thread(() -> {
+            try {
+                while (!this.done) {
+                    long from = this.drainFrom;
+                    boolean busy = from == 0L;
+                    for (int i = 0; !busy && i < queues.size(); i++)
+                        busy = (boolean) hasWork.invoke(queues.get(i));
+                    if (!busy && this.drainFrom == from) {
+                        this.drainNanos[this.drainIndex] = System.nanoTime() - from;
+                        this.drainFrom = 0L;
+                    }
+                    // Poll about every 20 microseconds without holding the queue monitors for long.
+                    for (long until = System.nanoTime() + 20_000L; System.nanoTime() < until;)
+                        Thread.onSpinWait();
+                }
+            } catch (ReflectiveOperationException failure) {
+                log("drain sampler stopped: %s", failure);
+            }
+        }, "PulsarLoad-DrainSampler");
+        sampler.setDaemon(true);
+        sampler.start();
+    }
+
     /** Pulsar's accepted lighting work, by reflection for the same reason. */
     private static long[] lightWork(boolean reset) {
         try {
@@ -507,7 +577,14 @@ public final class LoadDriver {
             work[0], work[1], work[2], work[3], work[4], work[5],
             tasks == 0 ? 0 : pulsarCpu / 1e3 / tasks, positions == 0 ? 0 : pulsarCpu / 1e3 / positions,
             work[6] / 1e9, positions == 0 ? 0 : work[6] / 1e3 / positions);
-        json = json.substring(0, json.length() - 1) + toggleJson + waitJson + workJson
+        String drainJson = "";
+        if (this.drainNanos != null) {
+            long[] drains = this.drainNanos.clone();
+            Arrays.sort(drains);
+            drainJson = String.format(Locale.ROOT, ",\"drainP50Ms\":%.3f,\"drainP95Ms\":%.3f,\"drainP99Ms\":%.3f,\"drainMaxMs\":%.3f,\"drainOverTick\":%d",
+                pct(drains, 0.50), pct(drains, 0.95), pct(drains, 0.99), drains[drains.length - 1] / 1e6, this.drainOverTick);
+        }
+        json = json.substring(0, json.length() - 1) + toggleJson + waitJson + workJson + drainJson
             + String.format(Locale.ROOT, ",\"calibrationMs\":%.2f}", this.calibrationNanos / 1e6);
         if (this.verifyLight && this.verifyTick < 0 && this.pendingJson == null) {
             // Stop driving, let the queues drain, then compare against a full relight.
