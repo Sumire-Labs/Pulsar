@@ -23,13 +23,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class LightEngineWorkerTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"shared", "dedicated", "client"})
+    @ValueSource(strings = {"shared", "client"})
     void engineCreationFailureFailsTheClaimedBatch(String path) {
         var queue = new LightQueue(WorldHeightContext.VANILLA);
         var failure = new IllegalStateException("factory probe");
         var worker = new LightEngineWorker(queue, () -> {
             throw failure;
-        }, (task, engine) -> fail("Processor ran without an engine"), new AtomicInteger(), "test", "unused", false,
+        }, (task, engine) -> fail("Processor ran without an engine"), "test", false,
             new Object(), new AtomicInteger());
         queue.queueBlockChange(1, 64, 1);
         var future = queue.getPendingWorkFuture(0);
@@ -41,7 +41,6 @@ class LightEngineWorkerTest {
         switch (path) {
             case "shared" -> assertSame(failure, assertThrows(IllegalStateException.class,
                 () -> worker.processClaimedTask(queue.removeFirstBlockChangeTask())));
-            case "dedicated" -> worker.processPendingUntil(Long.MAX_VALUE);
             case "client" -> worker.processOnePendingUntil(Long.MAX_VALUE);
             default -> fail(path);
         }
@@ -74,7 +73,7 @@ class LightEngineWorkerTest {
             calls.add(engine);
             if ((calls.size() & 1) == 1)
                 assertTrue(holder[0].processOnePendingUntil(Long.MAX_VALUE));
-        }, new AtomicInteger(), "test", "unused", false, world, new AtomicInteger());
+        }, "test", false, world, new AtomicInteger());
         try {
             queue.queueBlockChange(0, 64, 0);
             queue.queueBlockChange(96, 64, 0);

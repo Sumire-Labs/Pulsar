@@ -6,7 +6,6 @@ package com.sumirelabs.pulsar.light;
 
 import java.util.ArrayDeque;
 import java.util.concurrent.Future;
-import java.util.concurrent.Semaphore;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.LongPredicate;
@@ -31,12 +30,11 @@ public final class LightQueue {
     private final WorldHeightContext heightContext;
     private final boolean densePositions;
     private final Long2ObjectLinkedOpenHashMap<ChunkTasks> tasksByChunk = new Long2ObjectLinkedOpenHashMap<>();
-    // Claims are serialized (one dedicated consumer or the shared dispatcher).
+    // Claims are serialized by the shared dispatcher or the client tick.
     // A task is moved here while still
     // holding this queue's monitor, closing the observability gap between
     // dequeue and worker completion.
     private final Long2ObjectOpenHashMap<ChunkTasks> inFlightTasks = new Long2ObjectOpenHashMap<>();
-    private final Semaphore workAvailable = new Semaphore(0);
     private volatile Runnable parallelWakeup;
     private boolean holdEdits;
     private long editBatch;
@@ -93,13 +91,11 @@ public final class LightQueue {
         this.stats = stats;
     }
 
-    /** Notification only; never take a dispatcher lock under the queue monitor. */
+    /** Notification only; never take a dispatcher lock under the queue monitor. Client queues have no workers. */
     private void signal() {
         final Runnable wakeup = this.parallelWakeup;
         if (wakeup != null)
             wakeup.run();
-        else
-            this.workAvailable.release(1);
     }
 
     /**
@@ -125,17 +121,6 @@ public final class LightQueue {
             && !task.changedPositions.isEmpty();
     }
 
-    /** True when a consumer has nothing to claim until {@link #releaseEdits()} or new work. */
-    synchronized boolean onlyHeldEdits() {
-        if (!this.holdEdits)
-            return false;
-        for (ChunkTasks task : this.tasksByChunk.values())
-            // Edges and section changes queued beside a held edit are claimed with it.
-            if (task.initialLightChunk != null || !this.held(task))
-                return false;
-        return true;
-    }
-
     private ChunkTasks getOrCreate(final long key) {
         return this.getOrCreate(key, false);
     }
@@ -143,21 +128,17 @@ public final class LightQueue {
     private ChunkTasks getOrCreate(final long key, final boolean edit) {
         ChunkTasks tasks = this.tasksByChunk.get(key);
         if (tasks == null) {
-            // Each queue has one consumer. An in-flight task means that
-            // consumer is active and will check the queued map again before
-            // waiting, so only a fully idle lane needs a wake-up signal.
             // The enqueue caller keeps this monitor until the new task is
             // populated, so waking here cannot expose partial task state.
-            final boolean signalWorker = this.tasksByChunk.isEmpty() && this.inFlightTasks.isEmpty();
             tasks = new ChunkTasks(key);
             this.tasksByChunk.put(key, tasks);
-            if (!this.holdEdits && (signalWorker || this.parallelWakeup != null))
+            if (!this.holdEdits)
                 this.signal();
             if (this.stats != null && LightStats.enabled) {
                 this.stats.chunksQueued.incrementAndGet();
             }
         }
-        // A lane that holds edits can be waiting beside a non-empty queue, so every other kind of
+        // Workers can be idle beside a queue of held edits, so every other kind of
         // work announces itself. A held edit is announced by releaseEdits instead.
         if (this.holdEdits && !edit)
             this.signal();
@@ -614,32 +595,6 @@ public final class LightQueue {
             completions.add(active.onComplete);
         if (queued != null)
             completions.add(queued.onComplete);
-    }
-
-    /**
-     * Block until work is available. Drains all excess permits so we process
-     * everything per wake.
-     */
-    void waitForWork() throws InterruptedException {
-        this.workAvailable.acquire();
-        this.workAvailable.drainPermits();
-    }
-
-    /**
-     * Wake the worker thread (e.g., for shutdown).
-     */
-    void wakeUp() {
-        this.workAvailable.release(1);
-    }
-
-    /**
-     * Thin-client mode: no worker ever acquires the permits, so drop them
-     * each drain to keep the semaphore from accumulating without bound.
-     *
-     * @return the number of discarded permits
-     */
-    int clearWorkSignal() {
-        return this.workAvailable.drainPermits();
     }
 
 }

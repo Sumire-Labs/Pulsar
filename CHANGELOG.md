@@ -37,11 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The server now always lights on the shared worker pool. The separate sky and block threads used by
+  `experimentalServerLightThreads=0` are gone: once block changes were handed over per tick they were
+  no faster than a pool of two, so `0` now means a pool of two threads. Existing configs keep working.
 - Chunk generation spends far less time on lighting. The server now hands a chunk's block changes to
   the lighting workers once per tick instead of a few at a time, which cuts the work that is repeated
   for every hand-off. With four players flying through new terrain, lighting worker time fell by about
-  45% in both SCALAR and RGB mode on the default shared pool, and by about 74% in RGB mode with
-  `experimentalServerLightThreads=0`. Light checked against a full relight stayed identical.
+  45% in both SCALAR and RGB mode. Light checked against a full relight stayed identical.
 - Dynamic light defaults now match CeleritasDynamicLights at its highest quality:
   `updateIntervalTicks` 1 (REALTIME), `blockEntityLightSources` on, and TNT and
   creeper lighting FANCY.
@@ -78,6 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- `dedicatedServerBatchBudgetMs`, which only applied to the removed sky and block threads.
 - The undocumented `-Dpulsar.rgb.packed=false` switch and the per-channel RGB engines it selected.
   The packed RGB engine has been the only one used by default; the old engines remain as a
   reference in the tests.

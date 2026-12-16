@@ -60,8 +60,6 @@ public final class LightStats {
     final AtomicLong skyTasksProcessed = new AtomicLong();
     final AtomicLong blockTasksProcessed = new AtomicLong();
     // Budget yield stats (multi-thread write)
-    final AtomicInteger blockBudgetYields = new AtomicInteger();
-    final AtomicInteger skyBudgetYields = new AtomicInteger();
     final AtomicInteger parallelJobsMax = new AtomicInteger();
     // Main-thread server chunk unload diagnostics.
     final AtomicLong unloadWaitNs = new AtomicLong();
@@ -211,14 +209,6 @@ public final class LightStats {
         final int blockBl = this.blockBacklog;
         sb.append(" skyBacklog=").append(skyBl);
         sb.append(" blockBacklog=").append(blockBl);
-        final int blockYields = this.blockBudgetYields.get();
-        if (blockYields > 0) {
-            sb.append(" blockBudgetYields=").append(blockYields);
-        }
-        final int skyYields = this.skyBudgetYields.get();
-        if (skyYields > 0) {
-            sb.append(" skyBudgetYields=").append(skyYields);
-        }
 
         final long latencySamples = this.queueLatencySamples.get();
         if (latencySamples > 0) {
@@ -287,8 +277,6 @@ public final class LightStats {
         this.sampleFlush.reset();
         this.clientDrain.reset();
         this.clientOvershootMaxNs = 0;
-        this.blockBudgetYields.set(0);
-        this.skyBudgetYields.set(0);
         this.parallelJobsMax.set(0);
         this.unloadWaitNs.set(0);
         this.unloadWaitMaxNs.set(0);

@@ -21,7 +21,7 @@ class ParallelLightSchedulerWakeRaceTest {
         AtomicInteger processed = new AtomicInteger();
         LightEngineWorker lane = new LightEngineWorker(queue, () -> null,
             (task, engine) -> processed.addAndGet(task.changedPositions.size()),
-            new AtomicInteger(), "test", "unused", false, new Object(), new AtomicInteger());
+            "test", false, new Object(), new AtomicInteger());
         ParallelLightScheduler pool = ParallelLightScheduler.shared(4);
         pool.register(lane);
         try {

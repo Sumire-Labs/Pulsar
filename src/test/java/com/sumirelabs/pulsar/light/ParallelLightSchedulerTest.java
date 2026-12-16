@@ -32,12 +32,12 @@ class ParallelLightSchedulerTest {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-        }, new AtomicInteger(), "test", "unused", false, world, new AtomicInteger());
+        }, "test", false, world, new AtomicInteger());
         LightEngineWorker second = new LightEngineWorker(block, () -> null, (task, engine) -> {
             positions.set(task.changedPositions.size());
             blockCalls.incrementAndGet();
         },
-            new AtomicInteger(), "test", "unused", false, world, new AtomicInteger());
+            "test", false, world, new AtomicInteger());
         ParallelLightScheduler pool = ParallelLightScheduler.shared(4);
         sky.queueBlockChange(0, 64, 0);
         block.queueBlockChange(0, 64, 0);
@@ -75,11 +75,11 @@ class ParallelLightSchedulerTest {
             skyThread.set(Thread.currentThread());
             started.countDown();
             waitFor(release);
-        }, new AtomicInteger(), "test", "unused", false, world, new AtomicInteger());
+        }, "test", false, world, new AtomicInteger());
         LightEngineWorker second = new LightEngineWorker(block, () -> null, (task, engine) -> {
             blockThread.set(Thread.currentThread());
             blockStarted.countDown();
-        }, new AtomicInteger(), "test", "unused", false, world, new AtomicInteger());
+        }, "test", false, world, new AtomicInteger());
         ParallelLightScheduler pool = ParallelLightScheduler.shared(4);
         pool.pair(first, second);
         pool.register(first);
@@ -113,7 +113,7 @@ class ParallelLightSchedulerTest {
         AtomicInteger calls = new AtomicInteger(), firstSize = new AtomicInteger(), secondSize = new AtomicInteger();
         LightEngineWorker first = new LightEngineWorker(sky, () -> null, (task, engine) -> {
         },
-            new AtomicInteger(), "test", "unused", false, world, new AtomicInteger());
+            "test", false, world, new AtomicInteger());
         LightEngineWorker second = new LightEngineWorker(block, () -> null, (task, engine) -> {
             if (calls.incrementAndGet() == 1) {
                 firstSize.set(task.changedPositions.size());
@@ -124,7 +124,7 @@ class ParallelLightSchedulerTest {
                 secondStarted.countDown();
                 waitFor(releaseSecond);
             }
-        }, new AtomicInteger(), "test", "unused", false, world, new AtomicInteger());
+        }, "test", false, world, new AtomicInteger());
         ParallelLightScheduler pool = ParallelLightScheduler.shared(4);
         sky.queueBlockChange(0, 64, 0);
         block.queueBlockChange(0, 64, 0);
@@ -167,10 +167,10 @@ class ParallelLightSchedulerTest {
         LightEngineWorker first = new LightEngineWorker(sky, () -> null, (task, engine) -> {
             started.countDown();
             waitFor(release);
-        }, new AtomicInteger(), "test", "unused", false, world, new AtomicInteger());
+        }, "test", false, world, new AtomicInteger());
         LightEngineWorker second = new LightEngineWorker(block, () -> null,
             (task, engine) -> blockCalls.incrementAndGet(),
-            new AtomicInteger(), "test", "unused", false, world, new AtomicInteger());
+            "test", false, world, new AtomicInteger());
         ParallelLightScheduler pool = ParallelLightScheduler.shared(4);
         sky.queueBlockChange(0, 64, 0);
         block.queueBlockChange(0, 64, 0);
@@ -227,7 +227,7 @@ class ParallelLightSchedulerTest {
             } finally {
                 active.decrementAndGet();
             }
-        }, new AtomicInteger(), "unit-test", "unused", false, new Object(), new AtomicInteger());
+        }, "unit-test", false, new Object(), new AtomicInteger());
         final ParallelLightScheduler pool = ParallelLightScheduler.shared(4);
         final java.util.List<java.util.concurrent.Future<Void>> completions = new java.util.ArrayList<>();
         for (int i = 0; i < 4; i++) {
@@ -265,7 +265,7 @@ class ParallelLightSchedulerTest {
                 }
             } else
                 second.countDown();
-        }, new AtomicInteger(), "unit-test", "unused", false, new Object(), new AtomicInteger());
+        }, "unit-test", false, new Object(), new AtomicInteger());
         final ParallelLightScheduler pool = ParallelLightScheduler.shared(4);
         pool.register(lane);
         try {

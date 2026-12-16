@@ -167,7 +167,7 @@ public class PulsarConfig {
         @Config.Comment({
             "Server-side lighting workers, including the integrated server in singleplayer.",
             "Default -1 selects logical CPU threads/3 automatically, clamped to 1..16.",
-            "0 uses the dedicated sky/block workers; 1..16 sets the shared pool size explicitly.",
+            "1..16 sets the pool size explicitly. 0 is kept for older configs and means 2.",
             "Tasks read a 5x5 chunk halo and write within 3x3; only read-only halos may overlap.",
             "More threads may increase CPU and memory use without improving FPS or latency.",
             "Restart Minecraft/the server to apply. Values are preserved while the config version matches."
@@ -238,15 +238,6 @@ public class PulsarConfig {
             "0 sends each chunk as soon as its own light is ready. Changes apply without a restart."
         })
         @Config.RangeInt(min = 0, max = 40) public volatile int chunkPacketGroupWaitTicks = 4;
-
-        @Config.Comment({
-            "Time in milliseconds spent draining one batch by a dedicated server lighting worker.",
-            "Applies only when experimentalServerLightThreads=0; shared-pool workers run claimed tasks directly.",
-            "Default 15. Smaller values check the queue between batches more often.",
-            "A running chunk task is never interrupted and may exceed this soft limit.",
-            "Changes apply to the next batch without a restart."
-        })
-        @Config.RangeInt(min = 1, max = 50) public volatile int dedicatedServerBatchBudgetMs = 15;
 
         @Config.Comment({
             "Total milliseconds per server world tick allowed for waiting on lighting during chunk unload.",

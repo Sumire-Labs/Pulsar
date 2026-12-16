@@ -153,9 +153,7 @@ public final class WorldLightManager {
                     ? new com.sumirelabs.pulsar.light.engine.RgbSkyEngine(world, this.heightContext)
                     : new ScalarSkyEngine(world, this.heightContext),
                 (task, engine) -> this.processWithGate(task, engine, true),
-                this.stats.skyBudgetYields,
                 "propagateSkyChanges",
-                "Pulsar-Sky",
                 !world.isRemote, world, this.stats.parallelJobsMax)
             : null;
         this.blockWorker = hasBlockLight
@@ -165,9 +163,7 @@ public final class WorldLightManager {
                     ? new com.sumirelabs.pulsar.light.engine.RgbBlockEngine(world, this.heightContext)
                     : new ScalarBlockEngine(world, this.heightContext),
                 (task, engine) -> this.processWithGate(task, engine, false),
-                this.stats.blockBudgetYields,
                 "propagateBlockChanges",
-                "Pulsar-Block",
                 !world.isRemote, world, this.stats.parallelJobsMax)
             : null;
         if (this.skyWorker != null)
@@ -437,10 +433,6 @@ public final class WorldLightManager {
         if (PulsarConfig.debug.enableDebugStats) {
             this.stats.recordClientDrain(System.nanoTime() - started, budget);
         }
-        if (this.skyQueue != null)
-            this.skyQueue.clearWorkSignal();
-        if (this.blockQueue != null)
-            this.blockQueue.clearWorkSignal();
         final int skySize = this.skyQueue != null ? this.skyQueue.size() : 0;
         final int blockSize = this.blockQueue != null ? this.blockQueue.size() : 0;
         this.stats.tick(skySize, blockSize);

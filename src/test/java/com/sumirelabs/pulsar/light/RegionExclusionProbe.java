@@ -50,7 +50,7 @@ public final class RegionExclusionProbe {
             super(null, null, null, 0, null);
         }
         public Chunk pulsar$getAnyChunkImmediately(int x, int z) {
-            if (resumeSky != null && Thread.currentThread().getName().equals("Pulsar-Sky")) {
+            if (resumeSky != null && Thread.currentThread().getName().startsWith("Pulsar-Parallel")) {
                 try {
                     if (!resumeSky.await(10, TimeUnit.SECONDS))
                         throw new AssertionError("Sky initialization did not resume");
@@ -136,7 +136,7 @@ public final class RegionExclusionProbe {
                         + " maxJobs=" + result.parallelism + " hash=" + result.finalHash);
                 }
         } else {
-            editsBetweenInitialLanes();
+            editsDuringInitialLight();
             SpawnCandidateProbe.check();
             zeroBasedHeightBoundary();
             int rounds = Integer.getInteger("pulsar.region.rounds", 8);
@@ -205,10 +205,10 @@ public final class RegionExclusionProbe {
         };
         LightEngineWorker blockWorker = new LightEngineWorker(blockQueue, () -> new ScalarBlockEngine(world, HEIGHT),
             processor,
-            new AtomicInteger(), "probe-block", "probe-block", true, world, new AtomicInteger());
+            "probe-block", true, world, new AtomicInteger());
         LightEngineWorker skyWorker = new LightEngineWorker(skyQueue, () -> new ScalarSkyEngine(world, HEIGHT),
             processor,
-            new AtomicInteger(), "probe-sky", "probe-sky", true, world, new AtomicInteger());
+            "probe-sky", true, world, new AtomicInteger());
         blockWorker.pairWith(skyWorker);
         int warmup = Integer.getInteger("pulsar.region.warmup", 1000),
             measured = Integer.getInteger("pulsar.region.samples", 300);
@@ -491,10 +491,7 @@ public final class RegionExclusionProbe {
             checkPoints(world, 0, 0, false);
         System.out.println("REGION_LIFECYCLE_PASS replacement=" + replace);
     }
-    private static void editsBetweenInitialLanes() throws Exception {
-        var features = com.sumirelabs.pulsar.config.PulsarConfig.features;
-        int previousThreads = features.experimentalServerLightThreads;
-        features.experimentalServerLightThreads = 0;
+    private static void editsDuringInitialLight() throws Exception {
         ProbeWorld world = world();
         world.height = HEIGHT;
         world.resumeSky = new CountDownLatch(1);
@@ -507,10 +504,6 @@ public final class RegionExclusionProbe {
                 manager.registerChunk(chunk);
             Chunk center = world.pulsar$getAnyChunkImmediately(0, 0);
             manager.queueChunkLight(0, 0, center);
-            var queueField = WorldLightManager.class.getDeclaredField("blockQueue");
-            queueField.setAccessible(true);
-            LightQueue blockQueue = (LightQueue) queueField.get(manager);
-            waitForBlockTask(blockQueue);
 
             var section = new ExtendedBlockStorage(160, true);
             center.getBlockStorageArray()[10] = section;
@@ -518,10 +511,6 @@ public final class RegionExclusionProbe {
             manager.queueSectionChange(0, 10, 0, false);
             manager.queueSampledBlockChange(8, 160, 8);
             manager.releaseHeldEdits(); // the probe has no ticks
-            waitForBlockTask(blockQueue);
-            if (((PulsarChunk) center).pulsar$isLightUsable())
-                throw new AssertionError("The edit must arrive before sky initialization");
-
             var coordinatorField = WorldLightManager.class.getDeclaredField("initialLighting");
             coordinatorField.setAccessible(true);
             var completion = ((InitialLightCoordinator) coordinatorField.get(manager)).getPendingFuture(0);
@@ -534,13 +523,7 @@ public final class RegionExclusionProbe {
         } finally {
             world.resumeSky.countDown();
             manager.shutdown();
-            features.experimentalServerLightThreads = previousThreads;
         }
-    }
-
-    private static void waitForBlockTask(LightQueue queue) throws Exception {
-        for (Future<Void> batch; (batch = queue.getPendingWorkFuture(0)) != null;)
-            batch.get(10, TimeUnit.SECONDS);
     }
 
     private static ProbeWorld world() throws Exception {
