@@ -140,14 +140,18 @@ public final class DynamicLightNetwork {
     }
     @SubscribeEvent
     public void login(PlayerEvent.PlayerLoggedInEvent event) {
-        if (DynamicLights.mode() != DynamicLights.Mode.OFF && event.player instanceof EntityPlayerMP player)
+        if (DynamicLights.mode() != DynamicLights.Mode.OFF && event.player instanceof EntityPlayerMP player
+            && player.connection != null)
             PENDING.put(player, 0);
     }
     @SubscribeEvent
     public void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.player instanceof EntityPlayerMP player) {
             PENDING.remove(player);
-            CLIENTS.remove(player.connection.netManager);
+            // Another mod can fire this for a player that never got a connection.
+            if (player.connection != null)
+                CLIENTS.remove(player.connection.netManager);
+            CLIENTS.values().removeIf(client -> client.player == player);
         }
     }
     @SubscribeEvent
@@ -159,7 +163,8 @@ public final class DynamicLightNetwork {
         for (var it = PENDING.entrySet().iterator(); it.hasNext();) {
             var entry = it.next();
             var player = entry.getKey();
-            if (!player.connection.netManager.isChannelOpen() || CLIENTS.containsKey(player.connection.netManager)) {
+            if (player.connection == null || !player.connection.netManager.isChannelOpen()
+                || CLIENTS.containsKey(player.connection.netManager)) {
                 it.remove();
                 continue;
             }

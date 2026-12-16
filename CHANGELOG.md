@@ -79,6 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A dedicated server no longer crashes when a player without a network connection logs
+  out, which other mods can cause.
 - Light no longer leaks into solid blocks, and stays there, when a chunk section gains a
   new kind of block while its lighting is being updated. Vanilla grows a section's block
   storage in place, briefly showing it as air to the lighting threads; Pulsar now grows it

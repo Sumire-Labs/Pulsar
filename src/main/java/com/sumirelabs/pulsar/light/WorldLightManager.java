@@ -626,7 +626,8 @@ public final class WorldLightManager {
             && this.getLoadedChunk(chunk.x, chunk.z) == chunk
             && serverWorld.getPlayerChunkMap().getEntry(chunk.x, chunk.z) == entry,
             (entry, chunk) -> this.canSendUpdatedChunkLight(chunk.x, chunk.z),
-            player -> player.world == this.world && player.connection.getNetworkManager().isChannelOpen(),
+            player -> player.world == this.world && player.connection != null
+                && player.connection.getNetworkManager().isChannelOpen(),
             (entry, player) -> {
                 entry.sendToPlayer(player);
                 if (entry.containsPlayer(player))
