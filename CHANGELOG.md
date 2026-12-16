@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- RGB: world generation no longer relights a block whose colour and filter did not change, such as stone
+  turning into ore. It relit about ten times the positions scalar mode does; lighting work while
+  generating chunks drops by about a third.
 - The server now always lights on the shared worker pool. The separate sky and block threads used by
   `experimentalServerLightThreads=0` are gone: once block changes were handed over per tick they were
   no faster than a pool of two, so `0` now means a pool of two threads. Existing configs keep working.

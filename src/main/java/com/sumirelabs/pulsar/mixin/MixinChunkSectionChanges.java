@@ -108,12 +108,27 @@ public abstract class MixinChunkSectionChanges {
         if (manager != null && (!this.world.isRemote
             || ((PulsarChunk) (Object) this).pulsar$isLightReady())
             && (LightInfo.requiresBlockChange(previousState, state)
-                || (com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled() && previousState != state))) {
+                || (com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled()
+                    && pulsar$rgbChanged(previousState, state)))) {
             // New-section initialization above must enter the queues first,
             // so the recheck sees the materialized nibble.
             // Server sampling was already requested above; enqueue only the lanes.
             manager.queueSampledBlockChange(pos.getX(), pos.getY(), pos.getZ());
         }
+    }
+
+    /**
+     * Whether a state change with unchanged scalar light can still change coloured light: a different colour,
+     * a different filter, or a state whose colour depends on its position. Queueing every state change made
+     * world generation relight ten times the positions scalar mode does, nearly all of them stone and ores.
+     */
+    @Unique
+    private static boolean pulsar$rgbChanged(final IBlockState previous, final IBlockState next) {
+        if (previous == next)
+            return false;
+        final int before = com.sumirelabs.pulsar.api.RgbStateProperties.of(previous);
+        final int after = com.sumirelabs.pulsar.api.RgbStateProperties.of(next);
+        return before != after || ((before | after) & com.sumirelabs.pulsar.api.RgbStateProperties.DYNAMIC) != 0;
     }
 
     @Unique
