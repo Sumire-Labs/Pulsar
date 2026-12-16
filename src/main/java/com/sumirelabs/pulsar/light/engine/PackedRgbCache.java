@@ -33,6 +33,11 @@ final class PackedRgbCache {
     private final long[] packedRows, dirtyRows;
     // Cells are 0..4095; 4096/-1 are the empty-range sentinels. Bounds the dirty rows to scan.
     private final short[] dirtyMin, dirtyMax;
+    // Sections given a packed array this task. Only they can hold unwritten values, so the per-task
+    // write-back and release visit these instead of every section of the 5x5 cache.
+    private final int[] packedList;
+    private final boolean[] packedListed;
+    private int packedCount;
     private final boolean[] boundChunks = new boolean[25];
 
     PackedRgbCache(PulsarEngine engine, boolean sky, Set<Chunk> touched) {
@@ -46,6 +51,8 @@ final class PackedRgbCache {
         dirtyRows = new long[count * 4];
         dirtyMin = new short[count];
         dirtyMax = new short[count];
+        packedList = new int[count];
+        packedListed = new boolean[count];
         Arrays.fill(dirtyMin, (short) 4096);
         Arrays.fill(dirtyMax, (short) -1);
     }
@@ -164,8 +171,13 @@ final class PackedRgbCache {
     /** The section's packed values with the given row filled in. Pooled arrays keep stale cells in other rows. */
     private int[] row(int idx, int row) {
         int[] values = packed[idx];
-        if (values == null)
+        if (values == null) {
             values = packed[idx] = PulsarEngine.acquirePackedArray();
+            if (!packedListed[idx]) {
+                packedListed[idx] = true;
+                packedList[packedCount++] = idx;
+            }
+        }
         if ((packedRows[(idx << 2) + (row >> 6)] & 1L << row) == 0)
             packRow(idx, row, values);
         return values;
@@ -315,13 +327,16 @@ final class PackedRgbCache {
         }
     }
     void beforeVisible() {
-        for (int idx = 0; idx < packed.length; idx++) {
-            unpack(idx);
-            // A green/blue-only edit must publish even if red did not change.
-            if (planes[1][idx] != null && planes[1][idx].isDirty()
-                || planes[2][idx] != null && planes[2][idx].isDirty())
-                engine.notifyUpdateCache[idx] = true;
-        }
+        for (int i = 0; i < packedCount; i++)
+            unpack(packedList[i]);
+        // A green/blue-only edit must publish even if red did not change. Planes are only ever bound
+        // or created in the inner 3x3 of the cache; the outer ring is read-only metadata.
+        for (int base = 0; base < packed.length; base += 25)
+            for (int z = 1; z <= 3; z++)
+                for (int idx = base + 5 * z + 1, end = idx + 3; idx < end; idx++)
+                    if (planes[1][idx] != null && planes[1][idx].isDirty()
+                        || planes[2][idx] != null && planes[2][idx].isDirty())
+                        engine.notifyUpdateCache[idx] = true;
     }
     void visible(int idx) {
         if (!boundChunks[idx % 25])
@@ -360,11 +375,14 @@ final class PackedRgbCache {
         return true;
     }
     void destroy() {
-        for (int idx = 0; idx < packed.length; idx++) {
+        for (int i = 0; i < packedCount; i++) {
+            int idx = packedList[i];
             // Range construction does not publish each halo; retain its updating data privately.
             unpack(idx);
             release(idx);
+            packedListed[idx] = false;
         }
+        packedCount = 0;
         for (var plane : planes)
             Arrays.fill(plane, null);
         Arrays.fill(boundChunks, false);

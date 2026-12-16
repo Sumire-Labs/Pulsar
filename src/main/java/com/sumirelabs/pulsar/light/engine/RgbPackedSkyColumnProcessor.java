@@ -7,6 +7,7 @@ package com.sumirelabs.pulsar.light.engine;
 
 import java.util.Arrays;
 
+import com.sumirelabs.pulsar.api.RgbStateProperties;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
 import com.sumirelabs.pulsar.rgb.PackedRgbLight;
 import com.sumirelabs.pulsar.rgb.RgbLightAccess;
@@ -21,7 +22,8 @@ final class RgbPackedSkyColumnProcessor {
     private final boolean[] checked;
     private final SWMRNibbleArray[][] removed;
     private static final int[] NO_DIRECT_SKY = {Integer.MAX_VALUE, 0};
-    private static final int AIR_INFO = LightInfo.of(net.minecraft.init.Blocks.AIR.getDefaultState());
+    private static final net.minecraft.block.state.IBlockState AIR = net.minecraft.init.Blocks.AIR.getDefaultState();
+    private static final int AIR_INFO = LightInfo.of(AIR);
     private final int[] columnY = new int[256], columnMinY = new int[256], whiteStops = new int[256];
     private final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<int[]> profiles = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
     private long lastColumn = Long.MIN_VALUE;
@@ -203,14 +205,22 @@ final class RgbPackedSkyColumnProcessor {
         it.unimi.dsi.fastutil.ints.IntArrayList out = new it.unimi.dsi.fastutil.ints.IntArrayList(4);
         int value = PackedRgbLight.ALL_CHANNELS;
         int aboveInfo = AIR_INFO;
+        // Most of a column above the terrain is plain air under plain air, which passes direct sky
+        // unchanged; skip the per-cell lookups for it unless air itself has been given a filter.
+        int airProperties = RgbStateProperties.of(AIR);
+        boolean airPasses = (airProperties & RgbStateProperties.DYNAMIC) == 0
+            && RgbStateProperties.filter(airProperties) == 0 && LightInfo.canExtrudeDirectSky(15, AIR_INFO, AIR_INFO);
         for (int y = engine.maxLightSection << 4 | 15; y >= engine.minLightSection << 4; y--) {
-            var section = engine.getChunkSection(x >> 4, y >> 4, z >> 4);
+            int idx = index(x >> 4, y >> 4, z >> 4);
+            var section = engine.sectionCache[idx];
             if (section == null || section.isEmpty()) {
                 aboveInfo = AIR_INFO;
                 y &= ~15;
                 continue;
             }
-            var state = engine.getBlockState(x, y, z);
+            var state = section.get(x & 15, y & 15, z & 15);
+            if (airPasses && aboveInfo == AIR_INFO && engine.isPlainAir(state, idx))
+                continue;
             int info = engine.lightInfoAt(state, x, y, z);
             int next = LightInfo.canExtrudeDirectSky(15, aboveInfo, info)
                 ? PackedRgbLight.packedSubRGB(value,
@@ -238,10 +248,13 @@ final class RgbPackedSkyColumnProcessor {
             int value = directAt(x, y, z);
             if (value == 0)
                 break;
-            int info = engine.lightInfoAt(engine.getBlockState(x, y, z), x, y, z);
+            var state = engine.getBlockState(x, y, z);
+            long sided = engine.isPlainAir(state, index(x >> 4, y >> 4, z >> 4))
+                ? 0
+                : PackedRgbChannelEngine.sided(engine.lightInfoAt(state, x, y, z));
             // Write on increase: the column's own old values may be cleared by its decrease.
-            boolean appended = engine.appendToIncreaseQueue(engine.entry(x, y, z, value, directions,
-                PackedRgbChannelEngine.sided(info) | PulsarEngine.FLAG_WRITE_LEVEL));
+            boolean appended = engine
+                .appendToIncreaseQueue(engine.entry(x, y, z, value, directions, sided | PulsarEngine.FLAG_WRITE_LEVEL));
             if (engine.getNibbleFromCache(x >> 4, y >> 4, z >> 4) == null) {
                 if (appended)
                     --engine.increaseQueueInitialLength;

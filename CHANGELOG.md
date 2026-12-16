@@ -82,6 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Servers also no longer collect render update positions that only clients use.
 - Reduce the lighting work for newly generated chunks in RGB mode by a few percent. Sky light no
   longer spreads between neighbouring columns that are both open to the sky, as in SCALAR mode.
+- Reduce lighting worker time in RGB mode by a further 2-3%. Each light update now writes back
+  only the sections it used, and the sky column scan passes over open air without per-block lookups.
 
 ### Removed
 
