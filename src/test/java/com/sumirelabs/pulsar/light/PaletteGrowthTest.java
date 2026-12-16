@@ -73,7 +73,8 @@ class PaletteGrowthTest {
 
     @Test
     void growingPastTheLargestPaletteUsesRegistryIds() {
-        IBlockStatePalette old = PaletteGrowth.of(new BlockStatePaletteRegistry(), new BitArray(4, 0), 8, OWNER, null).palette();
+        IBlockStatePalette old = PaletteGrowth.of(new BlockStatePaletteRegistry(), new BitArray(4, 0), 8, OWNER, null)
+            .palette();
         BitArray oldStorage = new BitArray(8, 4096);
         fill(old, oldStorage, states(256));
         IBlockStatePalette registry = new BlockStatePaletteRegistry();
@@ -83,7 +84,6 @@ class PaletteGrowthTest {
         for (int i = 0; i < 4096; i++)
             assertEquals(Block.BLOCK_STATE_IDS.get(old.getBlockState(oldStorage.getAt(i))), grown.storage().getAt(i));
     }
-
 
     private static Object idTable(net.minecraft.util.IntIdentityHashBiMap<IBlockState> map) throws Exception {
         for (java.lang.reflect.Field field : net.minecraft.util.IntIdentityHashBiMap.class.getDeclaredFields()) {
@@ -103,16 +103,16 @@ class PaletteGrowthTest {
             List<IBlockState> states = states(size + 1);
 
             // Vanilla's own sizing replaces the table while ids are still being handed out.
-            net.minecraft.util.IntIdentityHashBiMap<IBlockState> vanilla =
-                new net.minecraft.util.IntIdentityHashBiMap<>(size);
+            net.minecraft.util.IntIdentityHashBiMap<IBlockState> vanilla = new net.minecraft.util.IntIdentityHashBiMap<>(
+                size);
             Object vanillaTable = idTable(vanilla);
             for (int i = 0; i < size; i++)
                 vanilla.add(states.get(i));
             assertNotSame(vanillaTable, idTable(vanilla), "bits=" + bits);
 
             // With the reserved room it survives every id plus the one that triggers growth.
-            net.minecraft.util.IntIdentityHashBiMap<IBlockState> reserved =
-                new net.minecraft.util.IntIdentityHashBiMap<>(PaletteGrowth.hashPaletteCapacity(size));
+            net.minecraft.util.IntIdentityHashBiMap<IBlockState> reserved = new net.minecraft.util.IntIdentityHashBiMap<>(
+                PaletteGrowth.hashPaletteCapacity(size));
             Object table = idTable(reserved);
             for (IBlockState state : states)
                 reserved.add(state);
