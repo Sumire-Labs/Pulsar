@@ -14,6 +14,7 @@
     "MixinBlockStateImplementation",
     "MixinBlockStateContainerSamples",
     "MixinBlockStateContainerGrowth",
+    "MixinBlockStatePaletteHashMapCapacity",
     "MixinFluidSectionHint",
     "MixinChunk",
     "MixinRgbChunk",

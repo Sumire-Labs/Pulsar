@@ -38,6 +38,15 @@ public record PaletteGrowth(int bits, IBlockStatePalette palette, BitArray stora
         }
     }
 
+    /**
+     * Capacity to request for a hash palette of {@code states} entries. Vanilla asks for exactly
+     * {@code states}, which makes the id table rehash in place, emptying it first, when the last
+     * id is handed out. The extra room keeps it still until the container grows the palette.
+     */
+    public static int hashPaletteCapacity(int states) {
+        return states + 4;
+    }
+
     /**  resizer the container that owns the palette, which grows it again when it fills up */
     public static PaletteGrowth of(IBlockStatePalette oldPalette, BitArray oldStorage, int requestedBits,
         Object resizer, IBlockStatePalette registryPalette) {

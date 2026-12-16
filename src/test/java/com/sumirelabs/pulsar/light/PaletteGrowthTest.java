@@ -84,4 +84,40 @@ class PaletteGrowthTest {
             assertEquals(Block.BLOCK_STATE_IDS.get(old.getBlockState(oldStorage.getAt(i))), grown.storage().getAt(i));
     }
 
+
+    private static Object idTable(net.minecraft.util.IntIdentityHashBiMap<IBlockState> map) throws Exception {
+        for (java.lang.reflect.Field field : net.minecraft.util.IntIdentityHashBiMap.class.getDeclaredFields()) {
+            field.setAccessible(true);
+            // byId is the last Object[] field; values comes first.
+            if (field.getType() == Object[].class && (field.getName().equals("byId")
+                || field.getName().equals("field_186819_d")))
+                return field.get(map);
+        }
+        throw new AssertionError("byId field not found");
+    }
+
+    @Test
+    void hashPaletteIdTableStaysInPlaceUntilThePaletteOverflows() throws Exception {
+        for (int bits = 5; bits <= 8; bits++) {
+            int size = 1 << bits;
+            List<IBlockState> states = states(size + 1);
+
+            // Vanilla's own sizing replaces the table while ids are still being handed out.
+            net.minecraft.util.IntIdentityHashBiMap<IBlockState> vanilla =
+                new net.minecraft.util.IntIdentityHashBiMap<>(size);
+            Object vanillaTable = idTable(vanilla);
+            for (int i = 0; i < size; i++)
+                vanilla.add(states.get(i));
+            assertNotSame(vanillaTable, idTable(vanilla), "bits=" + bits);
+
+            // With the reserved room it survives every id plus the one that triggers growth.
+            net.minecraft.util.IntIdentityHashBiMap<IBlockState> reserved =
+                new net.minecraft.util.IntIdentityHashBiMap<>(PaletteGrowth.hashPaletteCapacity(size));
+            Object table = idTable(reserved);
+            for (IBlockState state : states)
+                reserved.add(state);
+            assertSame(table, idTable(reserved), "bits=" + bits);
+        }
+    }
+
 }
