@@ -22,7 +22,7 @@ final class RgbPackedSkyColumnProcessor {
     private final SWMRNibbleArray[][] removed;
     private static final int[] NO_DIRECT_SKY = {Integer.MAX_VALUE, 0};
     private static final int AIR_INFO = LightInfo.of(net.minecraft.init.Blocks.AIR.getDefaultState());
-    private final int[] columnY = new int[256], columnMinY = new int[256];
+    private final int[] columnY = new int[256], columnMinY = new int[256], whiteStops = new int[256];
     private final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<int[]> profiles = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
     private long lastColumn = Long.MIN_VALUE;
     private int[] lastProfile;
@@ -153,6 +153,13 @@ final class RgbPackedSkyColumnProcessor {
      * Weaker light from water or partial geometry still uses the shared BFS.
      */
     int directAt(int x, int y, int z) {
+        int[] profile = columnProfile(x, z);
+        int value = PackedRgbLight.ALL_CHANNELS;
+        for (int i = 0; i < profile.length && profile[i] >= y; i += 2)
+            value = profile[i + 1];
+        return value;
+    }
+    private int[] columnProfile(int x, int z) {
         long key = (long) x << 32 | z & 0xFFFFFFFFL;
         int[] profile = key == lastColumn ? lastProfile : profiles.get(key);
         if (profile == null) {
@@ -161,10 +168,12 @@ final class RgbPackedSkyColumnProcessor {
         }
         lastColumn = key;
         lastProfile = profile;
-        int value = PackedRgbLight.ALL_CHANNELS;
-        for (int i = 0; i < profile.length && profile[i] >= y; i += 2)
-            value = profile[i + 1];
-        return value;
+        return profile;
+    }
+    /** The highest y whose direct sky is not full white; every cell above it in the column is. */
+    private int whiteStop(int x, int z) {
+        int[] profile = columnProfile(x, z);
+        return profile.length == 0 ? Integer.MIN_VALUE : profile[0];
     }
     /**
      * Channels of direct sky below 15. Full channels are recognized from stored values
@@ -329,6 +338,41 @@ final class RgbPackedSkyColumnProcessor {
         }
         engine.performLightDecrease();
     }
+    /**
+     * Drops the directions of a full white direct seed that lead to a cell direct() already set to full
+     * white, as the scalar engine does. An open column above the terrain otherwise visits every air cell
+     * once per neighbour only to find nothing to raise. Tinted and sided seeds, chunk borders and the bottom
+     * of each white run keep their directions, so attenuation starts exactly where it did.
+     */
+    private void trimWhiteSeeds(int firstSeed) {
+        long[] queue = engine.increaseQueue;
+        int shift = PackedRgbChannelEngine.RGB_DIRECTION_SHIFT, write = firstSeed;
+        for (int read = firstSeed; read < engine.increaseQueueInitialLength; read++) {
+            long seed = queue[read];
+            if ((seed & PulsarEngine.FLAG_HAS_SIDED_TRANSPARENT_BLOCKS) != 0
+                || PackedRgbLight.decodeQueueLevel(seed) != PackedRgbLight.ALL_CHANNELS) {
+                queue[write++] = seed;
+                continue;
+            }
+            int x = ((int) seed & 63) - engine.encodeOffsetX & 15,
+                z = ((int) (seed >> 6) & 63) - engine.encodeOffsetZ & 15;
+            int y = ((int) (seed >> 12) & 0xFFFF) - engine.encodeOffsetY, column = x | z << 4;
+            int directions = (int) (seed >>> shift) & 63;
+            if (x < 15 && y > whiteStops[column + 1])
+                directions &= ~(1 << PulsarEngine.AxisDirection.POSITIVE_X.ordinal());
+            if (x > 0 && y > whiteStops[column - 1])
+                directions &= ~(1 << PulsarEngine.AxisDirection.NEGATIVE_X.ordinal());
+            if (z < 15 && y > whiteStops[column + 16])
+                directions &= ~(1 << PulsarEngine.AxisDirection.POSITIVE_Z.ordinal());
+            if (z > 0 && y > whiteStops[column - 16])
+                directions &= ~(1 << PulsarEngine.AxisDirection.NEGATIVE_Z.ordinal());
+            if (y - 1 > whiteStops[column])
+                directions &= ~(1 << PulsarEngine.AxisDirection.NEGATIVE_Y.ordinal());
+            if (directions != 0)
+                queue[write++] = seed & ~(63L << shift) | (long) directions << shift;
+        }
+        engine.increaseQueueInitialLength = write;
+    }
     void light(Chunk chunk, boolean edges) {
         resetChecks();
         rewrite();
@@ -349,10 +393,15 @@ final class RgbPackedSkyColumnProcessor {
                             sz + (dir.z == 0 ? i : 0), PackedRgbLight.ALL_CHANNELS, 1L << dir.ordinal(), 0));
             }
         }
-        if (highest >= engine.minSection)
+        if (highest >= engine.minSection) {
+            int firstSeed = engine.increaseQueueInitialLength;
             for (int z = chunk.z << 4; z < (chunk.z + 1) << 4; z++)
-                for (int x = chunk.x << 4; x < (chunk.x + 1) << 4; x++)
+                for (int x = chunk.x << 4; x < (chunk.x + 1) << 4; x++) {
                     direct(x, (highest << 4 | 15) + 1, z, false, false);
+                    whiteStops[x & 15 | (z & 15) << 4] = whiteStop(x, z);
+                }
+            trimWhiteSeeds(firstSeed);
+        }
         if (edges)
             engine.performLightIncrease();
         for (int y = highest; y >= engine.minLightSection; y--)

@@ -41,11 +41,14 @@ public final class RgbSkyChurnProbe {
         int seeds = Integer.parseInt(args[0]), batches = Integer.parseInt(args[1]);
         for (int seed = 0; seed < seeds; seed++)
             for (boolean lag : new boolean[]{false, true})
-                run(seed, batches, lag);
+                run(seed, batches, lag, false);
+        // Terrain with cliffs, overhangs and floating blocks: the initial pass skips seeds between open columns.
+        for (int seed = 0; seed < seeds * 10; seed++)
+            run(seed, 0, false, true);
         System.out.println("SKY_CHURN_PASS seeds=" + seeds + " batches=" + batches);
     }
 
-    private static void run(int seed, int batches, boolean lag) throws Exception {
+    private static void run(int seed, int batches, boolean lag, boolean terrain) throws Exception {
         var height = WorldHeightContext.contiguous(0, SECTIONS - 1);
         var engine = new RgbPackedSkyChannelEngine(unsafe(WorldServer.class), height, new HashSet<>());
         engine.setupEncodeOffset(7, TOP / 2, 7);
@@ -64,6 +67,24 @@ public final class RgbSkyChurnProbe {
         for (int x = 0; x < 16; x++)
             for (int z = 0; z < 16; z++)
                 sections[0].set(x, 0, z, stone);
+        if (terrain) {
+            Random shape = new Random(seed * 31L + 7);
+            IBlockState[] solid = {stone, stone, stone, Blocks.GLASS.getDefaultState(),
+                Blocks.LEAVES.getDefaultState()};
+            for (int x = 0; x < 16; x++)
+                for (int z = 0; z < 16; z++) {
+                    // Neighbouring columns differ by up to a whole cliff, some columns are pits.
+                    int top = shape.nextInt(8) == 0 ? 1 : 2 + shape.nextInt(TOP - 12);
+                    for (int y = 1; y <= top; y++)
+                        sections[y >> 4].set(x, y & 15, z, stone);
+                }
+            for (int n = 0; n < 120; n++) {
+                int x = shape.nextInt(16), y = 2 + shape.nextInt(TOP - 3), z = shape.nextInt(16);
+                sections[y >> 4].set(x, y & 15, z, n % 3 == 0
+                    ? Blocks.AIR.getDefaultState()
+                    : solid[shape.nextInt(solid.length)]);
+            }
+        }
         for (int sy = -1; sy <= SECTIONS; sy++)
             for (int c = 0; c < 3; c++)
                 engine.rgb.replacePlane(c, 25 * sy + engine.chunkSectionIndexOffset, new SWMRNibbleArray());

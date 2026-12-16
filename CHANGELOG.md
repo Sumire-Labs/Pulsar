@@ -80,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changes. Workers now unpack and write back only the rows of a section a light update touches,
   instead of whole sections, and build the gameplay light of a changed chunk eight cells at a time.
   Servers also no longer collect render update positions that only clients use.
+- Reduce the lighting work for newly generated chunks in RGB mode by a few percent. Sky light no
+  longer spreads between neighbouring columns that are both open to the sky, as in SCALAR mode.
 
 ### Removed
 

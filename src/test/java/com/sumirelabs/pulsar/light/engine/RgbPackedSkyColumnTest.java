@@ -4,6 +4,7 @@
 
 package com.sumirelabs.pulsar.light.engine;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import com.sumirelabs.pulsar.rgb.PackedRgbLight;
@@ -11,6 +12,12 @@ import com.sumirelabs.pulsar.rgb.PackedRgbLight;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RgbPackedSkyColumnTest {
+
+    // The processor reads a block state when its class loads; run alone, nothing else has registered blocks.
+    @BeforeAll
+    static void bootstrap() {
+        net.minecraft.init.Bootstrap.register();
+    }
 
     @Test
     void onlyFullComponentsAreDirectSkySources() {
