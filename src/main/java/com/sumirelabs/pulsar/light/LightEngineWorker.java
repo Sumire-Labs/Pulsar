@@ -84,8 +84,10 @@ final class LightEngineWorker {
     }
 
     private void run() {
+        // Held edits leave the queue non-empty with nothing to claim; wait for the next signal then.
+        boolean progressed = true;
         while (this.running) {
-            if (this.queue.isEmpty()) {
+            if (this.queue.isEmpty() || !progressed && this.queue.onlyHeldEdits()) {
                 try {
                     this.queue.waitForWork();
                 } catch (final InterruptedException e) {
@@ -94,15 +96,15 @@ final class LightEngineWorker {
             }
             if (this.running) {
                 this.queue.clearWorkSignal();
-                this.processPending();
+                progressed = this.processPending();
             }
         }
     }
 
-    void processPending() {
+    boolean processPending() {
         final long budget = Math.max(1, Math.min(50,
             PulsarConfig.performance.dedicatedServerBatchBudgetMs)) * 1_000_000L;
-        this.processPendingUntil(System.nanoTime() + budget);
+        return this.processPendingUntil(System.nanoTime() + budget);
     }
 
     Object lockOwner() {
@@ -166,19 +168,23 @@ final class LightEngineWorker {
         }
     }
 
-    void processPendingUntil(final long deadline) {
+    /** @return whether at least one task ran */
+    boolean processPendingUntil(final long deadline) {
         if (!this.running || this.queue.isEmpty()) {
-            return;
+            return false;
         }
         if (System.nanoTime() - deadline >= 0L)
-            return;
+            return true;
         try {
+            if (!this.scheduler.drainOneUntil(deadline, () -> this.running, this.runWithEngine))
+                return false;
             if (this.scheduler.drainUntil(deadline, () -> this.running, this.runWithEngine) && LightStats.enabled) {
                 this.budgetYields.incrementAndGet();
             }
         } catch (final Throwable t) {
             Pulsar.LOGGER.error("Exception in " + this.operationName, t);
         }
+        return true;
     }
 
     private PulsarEngine acquireEngine() {

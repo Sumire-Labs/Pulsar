@@ -57,6 +57,8 @@ public final class ChunkTasks {
     public int edgeCheckAttempts;
     public int relightAttempts;
     boolean maintenanceIndexed;
+    /** The queue's edit batch this task's first position arrived in. */
+    long editBatch;
     Throwable failure;
     // An ordinary batch may run after this lane's edge, while its partner still owns the generation.
     ChunkLightCompletion editDuringPublication;

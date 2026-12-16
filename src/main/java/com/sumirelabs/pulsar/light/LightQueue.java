@@ -38,6 +38,9 @@ public final class LightQueue {
     private final Long2ObjectOpenHashMap<ChunkTasks> inFlightTasks = new Long2ObjectOpenHashMap<>();
     private final Semaphore workAvailable = new Semaphore(0);
     private volatile Runnable parallelWakeup;
+    private boolean holdEdits;
+    private long editBatch;
+    private boolean editsHeld;
     private BiConsumer<ChunkTasks, Throwable> onFailure;
 
     void setFailureHandler(BiConsumer<ChunkTasks, Throwable> handler) {
@@ -90,7 +93,54 @@ public final class LightQueue {
         this.stats = stats;
     }
 
+    /** Notification only; never take a dispatcher lock under the queue monitor. */
+    private void signal() {
+        final Runnable wakeup = this.parallelWakeup;
+        if (wakeup != null)
+            wakeup.run();
+        else
+            this.workAvailable.release(1);
+    }
+
+    /**
+     * Keep block changes queued until {@link #releaseEdits()}, so one tick's changes to a chunk
+     * reach the worker as one task instead of one task per few changes.
+     */
+    synchronized void holdEditsUntilReleased() {
+        this.holdEdits = true;
+    }
+
+    /** Hand every block change queued so far to the worker. Cheap when nothing is held. */
+    synchronized void releaseEdits() {
+        if (!this.editsHeld)
+            return;
+        this.editBatch++;
+        this.editsHeld = false;
+        if (!this.tasksByChunk.isEmpty())
+            this.signal();
+    }
+
+    private boolean held(final ChunkTasks task) {
+        return this.holdEdits && task.editBatch == this.editBatch && task.changedPositions != null
+            && !task.changedPositions.isEmpty();
+    }
+
+    /** True when a consumer has nothing to claim until {@link #releaseEdits()} or new work. */
+    synchronized boolean onlyHeldEdits() {
+        if (!this.holdEdits)
+            return false;
+        for (ChunkTasks task : this.tasksByChunk.values())
+            // Edges and section changes queued beside a held edit are claimed with it.
+            if (task.initialLightChunk != null || !this.held(task))
+                return false;
+        return true;
+    }
+
     private ChunkTasks getOrCreate(final long key) {
+        return this.getOrCreate(key, false);
+    }
+
+    private ChunkTasks getOrCreate(final long key, final boolean edit) {
         ChunkTasks tasks = this.tasksByChunk.get(key);
         if (tasks == null) {
             // Each queue has one consumer. An in-flight task means that
@@ -101,17 +151,16 @@ public final class LightQueue {
             final boolean signalWorker = this.tasksByChunk.isEmpty() && this.inFlightTasks.isEmpty();
             tasks = new ChunkTasks(key);
             this.tasksByChunk.put(key, tasks);
-            final Runnable wakeup = this.parallelWakeup;
-            if (wakeup != null) {
-                // Notification only; never take a dispatcher lock under the queue monitor.
-                wakeup.run();
-            } else if (signalWorker) {
-                this.workAvailable.release(1);
-            }
+            if (!this.holdEdits && (signalWorker || this.parallelWakeup != null))
+                this.signal();
             if (this.stats != null && LightStats.enabled) {
                 this.stats.chunksQueued.incrementAndGet();
             }
         }
+        // A lane that holds edits can be waiting beside a non-empty queue, so every other kind of
+        // work announces itself. A held edit is announced by releaseEdits instead.
+        if (this.holdEdits && !edit)
+            this.signal();
         return tasks;
     }
 
@@ -126,9 +175,11 @@ public final class LightQueue {
         LightUpdateTracer.record(LightUpdateTracer.Kind.LIGHT_ENQUEUE,
             this.stats == null ? Integer.MIN_VALUE : this.stats.dimension(), x, y, z);
         final long key = CoordinateUtils.getChunkKey(x >> 4, z >> 4);
-        final ChunkTasks tasks = this.getOrCreate(key);
+        final ChunkTasks tasks = this.getOrCreate(key, true);
         if (tasks.changedPositions == null) {
             tasks.changedPositions = new IntOpenHashSet(2);
+            tasks.editBatch = this.editBatch;
+            this.editsHeld = this.holdEdits;
             this.blockChangeKeys.enqueue(key);
         }
         final int packedPosition = (x & 15) | ((z & 15) << 4) | (y << 8);
@@ -420,7 +471,7 @@ public final class LightQueue {
             if (task == null || task.changedPositions == null || task.changedPositions.isEmpty()) {
                 continue; // stale entry: task left the map through another path
             }
-            if (this.inFlightTasks.containsKey(key) || !allowed.test(key)) {
+            if (this.held(task) || this.inFlightTasks.containsKey(key) || !allowed.test(key)) {
                 this.blockChangeKeys.enqueue(key);
                 continue;
             }

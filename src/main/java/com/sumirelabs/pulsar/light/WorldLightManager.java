@@ -134,6 +134,14 @@ public final class WorldLightManager {
             this.skyQueue.setStats(this.stats);
         if (this.blockQueue != null)
             this.blockQueue.setStats(this.stats);
+        // A tick changes many blocks of one chunk a few at a time. Workers are fast enough to take each
+        // few as a task of their own, and the per-task setup then costs more than the light itself.
+        if (!world.isRemote) {
+            if (this.skyQueue != null)
+                this.skyQueue.holdEditsUntilReleased();
+            if (this.blockQueue != null)
+                this.blockQueue.holdEditsUntilReleased();
+        }
         this.initialLighting = new InitialLightCoordinator(
             this.loadedChunkMap, this.skyQueue, this.blockQueue);
         if (!world.isRemote)
@@ -441,6 +449,14 @@ public final class WorldLightManager {
     private int drainClientRenderUpdates(final long deadline) {
         return this.clientRenderUpdates.drainWhile(this.loadedChunkMap::get,
             this::markClientRenderUpdate, () -> System.nanoTime() - deadline < 0L);
+    }
+
+    /** Hands the block changes held since the last call to the workers. Server thread only. */
+    public void releaseHeldEdits() {
+        if (this.skyQueue != null)
+            this.skyQueue.releaseEdits();
+        if (this.blockQueue != null)
+            this.blockQueue.releaseEdits();
     }
 
     /** Called exactly once at WorldTick END, never by a lighting worker. */
@@ -1412,6 +1428,8 @@ public final class WorldLightManager {
         if (this.world.isRemote) {
             return true;
         }
+        // Nothing ends the tick while this thread waits.
+        this.releaseHeldEdits();
 
         long waitedNs = 0L;
         while (true) {

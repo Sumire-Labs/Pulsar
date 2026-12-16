@@ -35,6 +35,8 @@ public class CommonProxy implements IProxy {
             if (world instanceof PulsarWorld pulsar) {
                 final WorldLightManager manager = pulsar.pulsar$getLightManager();
                 if (manager != null) {
+                    // A world that another mod stops ticking never reaches its own tick end.
+                    manager.releaseHeldEdits();
                     manager.retryInitialChunkSends();
                     manager.processDeferredChunkUpdates();
                     if (manager.contextualLight().hasTrackedSources())
@@ -57,6 +59,7 @@ public class CommonProxy implements IProxy {
             manager.beginTickUnloadWaitBudget();
         } else if (event.phase == TickEvent.Phase.END) {
             manager.publishContextualLight();
+            manager.releaseHeldEdits();
             manager.tickServerStats();
         }
     }

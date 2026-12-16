@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Chunk generation spends far less time on lighting. The server now hands a chunk's block changes to
+  the lighting workers once per tick instead of a few at a time, which cuts the work that is repeated
+  for every hand-off. With four players flying through new terrain, lighting worker time fell by about
+  45% in both SCALAR and RGB mode on the default shared pool, and by about 74% in RGB mode with
+  `experimentalServerLightThreads=0`. Light checked against a full relight stayed identical.
 - Dynamic light defaults now match CeleritasDynamicLights at its highest quality:
   `updateIntervalTicks` 1 (REALTIME), `blockEntityLightSources` on, and TNT and
   creeper lighting FANCY.

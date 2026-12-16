@@ -300,4 +300,87 @@ class LightQueueTest {
         queue.completeTask(task);
     }
 
+    @Test
+    void heldEditsReachTheWorkerOnlyWhenReleased() {
+        final LightQueue queue = new LightQueue(WorldHeightContext.VANILLA);
+        queue.holdEditsUntilReleased();
+
+        queue.queueBlockChange(1, 64, 1);
+        queue.queueBlockChange(2, 64, 2);
+        queue.queueBlockChange(17, 64, 1);
+
+        assertEquals(0, queue.clearWorkSignal());
+        assertTrue(queue.onlyHeldEdits());
+        assertNull(queue.removeFirstBlockChangeTask());
+        assertEquals(2, queue.size());
+
+        queue.releaseEdits();
+
+        assertEquals(1, queue.clearWorkSignal());
+        assertFalse(queue.onlyHeldEdits());
+        final ChunkTasks first = queue.removeFirstBlockChangeTask();
+        assertNotNull(first);
+        assertEquals(2, countPositions(first));
+        // A released task stays claimable while the next tick adds to it; a new task waits again.
+        queue.queueBlockChange(18, 64, 1);
+        queue.queueBlockChange(1, 65, 1);
+        final ChunkTasks second = queue.removeFirstBlockChangeTask();
+        assertNotNull(second);
+        assertEquals(2, countPositions(second));
+        assertNull(queue.removeFirstBlockChangeTask());
+        assertTrue(queue.onlyHeldEdits());
+
+        queue.completeTask(first);
+        queue.completeTask(second);
+        queue.releaseEdits();
+        final ChunkTasks third = queue.removeFirstBlockChangeTask();
+        assertNotNull(third);
+        assertEquals(1, countPositions(third));
+        queue.completeTask(third);
+        assertFalse(queue.hasWork());
+    }
+
+    @Test
+    void otherWorkWakesALaneThatWaitsBesideHeldEdits() {
+        final LightQueue queue = new LightQueue(WorldHeightContext.VANILLA);
+        queue.holdEditsUntilReleased();
+        queue.queueBlockChange(1, 64, 1);
+        assertEquals(0, queue.clearWorkSignal());
+
+        // Other work for the same chunk travels with the held edit, in block order.
+        queue.queueEdgeCheck(0, 0, 0, true);
+        assertEquals(1, queue.clearWorkSignal());
+        assertTrue(queue.onlyHeldEdits());
+        assertNull(queue.removeFirstMaintenanceTask());
+        queue.releaseEdits();
+        assertEquals(1, queue.clearWorkSignal());
+        final ChunkTasks task = queue.removeFirstBlockChangeTask();
+        assertNotNull(task);
+        assertEquals(1, countPositions(task));
+        queue.completeTask(task);
+
+        queue.queueChunkLight(3, 3, new net.minecraft.world.chunk.Chunk(null, 3, 3), 1L);
+        assertEquals(1, queue.clearWorkSignal());
+        assertFalse(queue.onlyHeldEdits());
+    }
+
+    @Test
+    void releasingWithNothingHeldDoesNotWakeTheLane() {
+        final LightQueue queue = new LightQueue(WorldHeightContext.VANILLA);
+        queue.holdEditsUntilReleased();
+        queue.queueEdgeCheck(0, 0, 0, true);
+        assertEquals(1, queue.clearWorkSignal());
+
+        queue.releaseEdits();
+        assertEquals(0, queue.clearWorkSignal());
+
+        final LightQueue immediate = new LightQueue(WorldHeightContext.VANILLA);
+        immediate.queueBlockChange(1, 64, 1);
+        assertEquals(1, immediate.clearWorkSignal());
+        assertFalse(immediate.onlyHeldEdits());
+        immediate.releaseEdits();
+        assertEquals(0, immediate.clearWorkSignal());
+        assertNotNull(immediate.removeFirstBlockChangeTask());
+    }
+
 }

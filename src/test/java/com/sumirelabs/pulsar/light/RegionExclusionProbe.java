@@ -517,6 +517,7 @@ public final class RegionExclusionProbe {
             section.set(8, 0, 8, Blocks.GLOWSTONE.getDefaultState());
             manager.queueSectionChange(0, 10, 0, false);
             manager.queueSampledBlockChange(8, 160, 8);
+            manager.releaseHeldEdits(); // the probe has no ticks
             waitForBlockTask(blockQueue);
             if (((PulsarChunk) center).pulsar$isLightUsable())
                 throw new AssertionError("The edit must arrive before sky initialization");
