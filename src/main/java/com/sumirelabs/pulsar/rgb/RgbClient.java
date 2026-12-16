@@ -176,22 +176,8 @@ public final class RgbClient {
             else
                 rgb.pulsar$setRgbSnapshot(packet.snapshot);
             SWMRNibbleArray[] block = new SWMRNibbleArray[height.getTotalLightSections()];
-            var sections = chunk.getBlockStorageArray();
-            for (int i = 0; i < block.length; i++) {
-                int slot = height.getStorageIndex(height.getMinLightSection() + i);
-                if (slot >= 0 && slot < sections.length && sections[slot] != null) {
-                    byte[] vanilla = (packet.sky ? sections[slot].getSkyLight() : sections[slot].getBlockLight())
-                        .getData();
-                    packet.snapshot.copyCanonicalTo(i, vanilla);
-                    block[i] = new SWMRNibbleArray(vanilla);
-                } else if (packet.snapshot.canonicalFull(i)) {
-                    SWMRNibbleArray nibble = new SWMRNibbleArray();
-                    nibble.setFull();
-                    nibble.updateVisible();
-                    block[i] = nibble;
-                } else
-                    block[i] = new SWMRNibbleArray(packet.snapshot.canonicalSection(i));
-            }
+            for (int i = 0; i < block.length; i++)
+                block[i] = canonicalNibble(chunk, height, packet.snapshot, i, packet.sky);
             if (packet.sky)
                 ((PulsarChunk) chunk).pulsar$setSkyNibbles(block);
             else
@@ -220,6 +206,97 @@ public final class RgbClient {
             }
         });
     }
+    /** The scalar level of one section as the client's own light storage, kept in step with vanilla's. */
+    private static SWMRNibbleArray canonicalNibble(Chunk chunk, com.sumirelabs.pulsar.util.WorldHeightContext height,
+        RgbSnapshot snapshot, int i, boolean sky) {
+        var sections = chunk.getBlockStorageArray();
+        int slot = height.getStorageIndex(height.getMinLightSection() + i);
+        if (slot >= 0 && slot < sections.length && sections[slot] != null) {
+            byte[] vanilla = (sky ? sections[slot].getSkyLight() : sections[slot].getBlockLight()).getData();
+            snapshot.copyCanonicalTo(i, vanilla);
+            return new SWMRNibbleArray(vanilla);
+        }
+        if (snapshot.canonicalFull(i)) {
+            SWMRNibbleArray nibble = new SWMRNibbleArray();
+            nibble.setFull();
+            nibble.updateVisible();
+            return nibble;
+        }
+        return new SWMRNibbleArray(snapshot.canonicalSection(i));
+    }
+
+    /**
+     * The local player removed a block. Its light is the server's to compute and arrives a few ticks later;
+     * until then the opened cell would stay as dark as the solid block was, which shows as a black flash on the
+     * faces around it and as black break particles. Give the cell what one step of propagation from its
+     * neighbours gives. The next snapshot from the server replaces it.
+     */
+    public static void predictOpened(World world, net.minecraft.util.math.BlockPos pos) {
+        if (world != owner || !active && !skyActive)
+            return;
+        int opacity = world.getBlockState(pos).getLightOpacity(world, pos);
+        if (opacity >= 15)
+            return;
+        int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+        Chunk chunk = world.getChunkProvider().getLoadedChunk(x >> 4, z >> 4);
+        View view = VIEWS.get(viewKey(x >> 4, z >> 4));
+        if (chunk == null || view == null || view.chunk != chunk)
+            return;
+        var height = WorldUtil.getHeightContext(world);
+        boolean changed = false;
+        for (int lane = 0; lane < 2; lane++) {
+            boolean sky = lane == 1;
+            RgbSnapshot snapshot = sky ? view.skyRgb : view.rgb;
+            if (snapshot == null || !(sky ? skyActive : active))
+                continue;
+            int rgb = snapshot.get(x, y, z), level = snapshot.canonical(x, y, z);
+            int r = RgbLight.channel(rgb, 0), g = RgbLight.channel(rgb, 1), b = RgbLight.channel(rgb, 2);
+            int before = rgb << 4 | level;
+            for (net.minecraft.util.EnumFacing side : net.minecraft.util.EnumFacing.VALUES) {
+                int nx = x + side.getXOffset(), ny = y + side.getYOffset(), nz = z + side.getZOffset();
+                View near = (nx >> 4) == (x >> 4) && (nz >> 4) == (z >> 4)
+                    ? view
+                    : VIEWS.get(viewKey(nx >> 4, nz >> 4));
+                RgbSnapshot from = near == null ? null : sky ? near.skyRgb : near.rgb;
+                if (from == null)
+                    continue;
+                int light = from.get(nx, ny, nz), nearLevel = from.canonical(nx, ny, nz);
+                // Full skylight falls straight down without fading.
+                int loss = sky && side == net.minecraft.util.EnumFacing.UP && nearLevel == 15 && opacity == 0
+                    ? 0
+                    : Math.max(1, opacity);
+                r = Math.max(r, RgbLight.channel(light, 0) - loss);
+                g = Math.max(g, RgbLight.channel(light, 1) - loss);
+                b = Math.max(b, RgbLight.channel(light, 2) - loss);
+                level = Math.max(level, nearLevel - loss);
+            }
+            int after = r << 8 | g << 4 | b;
+            if ((after << 4 | level) == before)
+                continue;
+            RgbSnapshot predicted = snapshot.withCell(x, y, z, after, level);
+            int section = (y >> 4) - predicted.minSection;
+            SWMRNibbleArray[] current = sky
+                ? ((PulsarChunk) chunk).pulsar$getSkyNibbles()
+                : ((PulsarChunk) chunk).pulsar$getBlockNibbles();
+            if (current == null || section < 0 || section >= current.length)
+                continue;
+            SWMRNibbleArray[] nibbles = current.clone();
+            nibbles[section] = canonicalNibble(chunk, height, predicted, section, sky);
+            if (sky) {
+                ((RgbChunk) chunk).pulsar$setRgbSkySnapshot(predicted);
+                ((PulsarChunk) chunk).pulsar$setSkyNibbles(nibbles);
+            } else {
+                ((RgbChunk) chunk).pulsar$setRgbSnapshot(predicted);
+                ((PulsarChunk) chunk).pulsar$setBlockNibbles(nibbles);
+            }
+            changed = true;
+        }
+        if (changed) {
+            refresh(chunk);
+            world.markBlockRangeForRenderUpdate(x - 1, y - 1, z - 1, x + 1, y + 1, z + 1);
+        }
+    }
+
     public static void chunkRead(Chunk chunk) {
         if (((RgbChunk) chunk).pulsar$getRgbSnapshot() != null || ((RgbChunk) chunk).pulsar$getRgbSkySnapshot() != null)
             REFRESH.put(CoordinateUtils.getChunkKey(chunk.x, chunk.z), chunk);

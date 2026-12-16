@@ -400,6 +400,28 @@ public final class RgbSnapshot {
     public byte[] section(int c, int s) {
         return data[c][s] == null ? null : data[c][s].clone();
     }
+    /** A copy that differs in one cell and shares every other plane. The revision is kept, so the next
+     * snapshot from the server still replaces it. */
+    RgbSnapshot withCell(int x, int y, int z, int rgb, int level) {
+        int s = (y >> 4) - minSection;
+        if (s < 0 || s >= sectionCount())
+            return this;
+        int index = (x & 15) | (z & 15) << 4 | (y & 15) << 8;
+        byte[][][] planes = new byte[3][][];
+        for (int c = 0; c < 3; c++) {
+            planes[c] = data[c].clone();
+            planes[c][s] = withNibble(data[c][s], index, rgb >> ((2 - c) << 2) & 15);
+        }
+        byte[][] levels = canonical.clone();
+        levels[s] = withNibble(canonical[s], index, level);
+        return new RgbSnapshot(minSection, revision, planes, levels, false, maxProjection);
+    }
+    private static byte[] withNibble(byte[] plane, int index, int value) {
+        byte[] copy = plane == null ? new byte[2048] : plane.clone();
+        int shift = (index & 1) << 2;
+        copy[index >> 1] = (byte) (copy[index >> 1] & ~(15 << shift) | value << shift);
+        return copy;
+    }
     public int get(int x, int y, int z) {
         int s = (y >> 4) - minSection;
         if (s < 0 || s >= sectionCount())

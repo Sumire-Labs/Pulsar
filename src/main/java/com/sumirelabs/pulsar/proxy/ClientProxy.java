@@ -69,6 +69,10 @@ public class ClientProxy extends CommonProxy {
     public boolean authoritativeClientLight(World world) {
         return com.sumirelabs.pulsar.rgb.CanonicalLightClient.active(world);
     }
+    @Override
+    public void clientLightBlockChanged(World world, int x, int y, int z) {
+        com.sumirelabs.pulsar.dynamic.DynamicLightClient.blockChanged(world, x, y, z);
+    }
 
     @Override
     public void preInit(final FMLPreInitializationEvent event) {

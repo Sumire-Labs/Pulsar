@@ -45,6 +45,8 @@ public abstract class MixinWorld implements PulsarWorld, ExtendedWorld {
     @Inject(method = "checkLightFor", at = @At("HEAD"), cancellable = true)
     private void pulsar$checkLightFor(final EnumSkyBlock lightType, final BlockPos pos,
         final CallbackInfoReturnable<Boolean> cir) {
+        if (((World) (Object) this).isRemote && lightType == EnumSkyBlock.BLOCK)
+            Pulsar.proxy.clientLightBlockChanged((World) (Object) this, pos.getX(), pos.getY(), pos.getZ());
         if (!this.pulsar$ready) {
             return;
         }

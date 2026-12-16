@@ -87,6 +87,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Breaking a block while carrying a light no longer leaves its place and its break particles black for up to
+  half a second. The carried light is now worked out again as soon as a block near the player changes.
+- RGB: breaking a block no longer leaves its place black for a moment, with black break particles, until
+  the server's light arrives. The client now lights the opened cell from its neighbours at once.
 - A dedicated server no longer crashes when a player without a network connection logs
   out, which other mods can cause.
 - Light no longer leaks into solid blocks, and stays there, when a chunk section gains a

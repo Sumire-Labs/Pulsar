@@ -16,6 +16,8 @@ public interface IProxy {
     default void receiveDynamicLight(com.sumirelabs.pulsar.dynamic.DynamicLightPacket packet, Object connection) {}
     default void receiveRgb(com.sumirelabs.pulsar.rgb.RgbPacket packet, Object connection) {}
     default void receiveCanonicalAuthority(boolean enabled, Object connection) {}
+    /** A client block changed how light passes or what it emits. */
+    default void clientLightBlockChanged(World world, int x, int y, int z) {}
     default boolean authoritativeClientLight(World world) {
         return false;
     }

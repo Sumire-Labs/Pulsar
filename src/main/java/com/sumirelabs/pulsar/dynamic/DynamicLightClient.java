@@ -127,6 +127,21 @@ public final class DynamicLightClient {
     private static net.minecraft.util.math.BlockPos predictedPos;
     private static int predictedEmission, predictionAge;
     private static boolean predictionFailureLogged;
+    private static boolean predictionStale;
+
+    /**
+     * A block that light passes differently changed on the client. A player standing still keeps the same
+     * prediction for several ticks, so a block it just broke stayed as dark as the solid block until the next
+     * refresh. Capture again on this tick when the change is within the light's reach.
+     */
+    public static void blockChanged(World world, int x, int y, int z) {
+        var at = predictedPos;
+        if (world == owner && predicted != null && at != null
+            && Math.abs(x - at.getX()) <= DynamicLightField.CAPTURE_RADIUS
+            && Math.abs(y - at.getY()) <= DynamicLightField.CAPTURE_RADIUS
+            && Math.abs(z - at.getZ()) <= DynamicLightField.CAPTURE_RADIUS)
+            predictionStale = true;
+    }
 
     /** Server fields with the local player's replaced by the client's prediction while predicting. */
     private static Map<Integer, DynamicLightField> effectiveFields() {
@@ -161,7 +176,7 @@ public final class DynamicLightClient {
             stopPredicting();
         boolean starting = predictedId == NOT_PREDICTING;
         predictedId = self.getEntityId();
-        if (emission == predictedEmission && pos.equals(predictedPos) && !starting
+        if (emission == predictedEmission && pos.equals(predictedPos) && !starting && !predictionStale
             && (emission == 0 || ++predictionAge < PREDICTION_REFRESH_TICKS))
             return;
         DynamicLightField before = starting ? fields.get(predictedId) : predicted, after = null;
@@ -182,6 +197,7 @@ public final class DynamicLightClient {
         predictedPos = pos;
         predictedEmission = emission;
         predictionAge = 0;
+        predictionStale = false;
         updatePredictedSource();
         invalidate(before, after);
         DynamicLightRebuilds.flush(owner);
@@ -367,6 +383,7 @@ public final class DynamicLightClient {
         predictedPos = null;
         predictedEmission = 0;
         predictionAge = 0;
+        predictionStale = false;
     }
     public static void tick() {
         Minecraft mc = Minecraft.getMinecraft();
