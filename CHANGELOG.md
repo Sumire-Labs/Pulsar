@@ -102,6 +102,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the server's light arrives. The client now lights the opened cell from its neighbours at once.
 - A dedicated server no longer crashes when a player without a network connection logs
   out, which other mods can cause.
+- A server no longer crashes with a ConcurrentModificationException in the dynamic light tick when
+  another mod loads a block entity or entity while Pulsar asks its blocks and items for their light.
 - Light no longer leaks into solid blocks, and stays there, when a chunk section gains a
   new kind of block while its lighting is being updated. Vanilla grows a section's block
   storage in place, briefly showing it as air to the lighting threads; Pulsar now grows it

@@ -162,15 +162,22 @@ public final class DynamicLights {
         // Use their physical center, not client-only item bobbing or flame animation.
         var options = PulsarConfig.dynamicLights;
         boolean rgb = RgbMixinSelection.rgbEnabled();
+        // Walk the world lists by index. Asking a mod block, item or block entity for its light can
+        // load another block entity or entity, which appends to the list being walked; an iterator
+        // would then throw ConcurrentModificationException and take the server down.
         if (options.entityLightSources) {
-            for (var entity : world.loadedEntityList)
-                changed |= trackEntity(state, present, world, entity, options, rgb);
+            var entities = world.loadedEntityList;
+            for (int i = 0; i < entities.size(); i++)
+                changed |= trackEntity(state, present, world, entities.get(i), options, rgb);
             // Lightning lives only in the weather list.
-            for (var entity : world.weatherEffects)
-                changed |= trackEntity(state, present, world, entity, options, rgb);
+            var weather = world.weatherEffects;
+            for (int i = 0; i < weather.size(); i++)
+                changed |= trackEntity(state, present, world, weather.get(i), options, rgb);
         }
         if (options.blockEntityLightSources) {
-            for (var tile : world.loadedTileEntityList) {
+            var tiles = world.loadedTileEntityList;
+            for (int i = 0; i < tiles.size(); i++) {
+                var tile = tiles.get(i);
                 if (tile.isInvalid())
                     continue;
                 if (tile instanceof net.minecraft.tileentity.TileEntityPiston piston) {
