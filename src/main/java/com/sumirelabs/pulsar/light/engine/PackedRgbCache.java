@@ -152,21 +152,21 @@ final class PackedRgbCache {
         int[] values = packed[idx];
         if (values != null) {
             int row = cell >> 4;
-            if ((packedRows[(idx << 2) + (row >> 6)] & 1L << row) != 0)
-                return values[cell];
+            if ((packedRows[(idx << 2) + (row >> 6)] & 1L << row) == 0)
+                packRow(idx, row, values);
+            return values[cell];
         }
-        // A row that is not packed has no pending writes, so the planes hold its values. Reading the
-        // one cell is cheaper than packing sixteen: edge checks and sparse edits read a cell or two
-        // per row. Writes still pack the row first.
-        return cell(planes[0][idx], cell) << 16 | cell(planes[1][idx], cell) << 8 | cell(planes[2][idx], cell);
-    }
-    private static int cell(SWMRNibbleArray nibble, int cell) {
-        if (nibble == null || nibble.isZeroUpdating())
+        boolean allZero = true, allFull = true;
+        for (int c = 0; c < 3; c++) {
+            var nibble = planes[c][idx];
+            allZero &= nibble == null || nibble.isZeroUpdating();
+            allFull &= nibble != null && nibble.isFullUpdating();
+        }
+        if (allZero)
             return 0;
-        if (nibble.isFullUpdating())
-            return 15;
-        byte[] bytes = nibble.getUpdatingData();
-        return bytes == null ? 0 : bytes[cell >> 1] >>> ((cell & 1) << 2) & 15;
+        if (allFull)
+            return PackedRgbLight.ALL_CHANNELS;
+        return row(idx, cell >> 4)[cell];
     }
     /** The section's packed values with the given row filled in. Pooled arrays keep stale cells in other rows. */
     private int[] row(int idx, int row) {

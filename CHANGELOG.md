@@ -84,8 +84,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer spreads between neighbouring columns that are both open to the sky, as in SCALAR mode.
 - Reduce lighting worker time in RGB mode by a further 2-3%. Each light update now writes back
   only the sections it used, and the sky column scan passes over open air without per-block lookups.
-- Reduce the lighting work for newly generated chunks in RGB mode by about 14%, and for block
-  changes by about 5%. Reading one light value no longer unpacks the whole row of sixteen.
 
 ### Removed
 
