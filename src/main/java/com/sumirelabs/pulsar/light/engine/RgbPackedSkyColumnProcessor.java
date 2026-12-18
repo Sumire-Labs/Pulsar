@@ -25,9 +25,11 @@ final class RgbPackedSkyColumnProcessor {
     private static final net.minecraft.block.state.IBlockState AIR = net.minecraft.init.Blocks.AIR.getDefaultState();
     private static final int AIR_INFO = LightInfo.of(AIR);
     private final int[] columnY = new int[256], columnMinY = new int[256], whiteStops = new int[256];
-    private final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<int[]> profiles = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
-    private long lastColumn = Long.MIN_VALUE;
-    private int[] lastProfile;
+    // One slot per column of the 5x5 chunk cache, with the filled slots listed for a cheap clear.
+    private static final int PROFILE_SPAN = 5 * 16;
+    private final int[][] profiles = new int[PROFILE_SPAN * PROFILE_SPAN][];
+    private final int[] profileSlots = new int[PROFILE_SPAN * PROFILE_SPAN];
+    private int profileCount;
     RgbPackedSkyColumnProcessor(RgbPackedSkyChannelEngine engine) {
         this.engine = engine;
         checked = new boolean[engine.heightContext.getTotalLightSections()];
@@ -162,14 +164,15 @@ final class RgbPackedSkyColumnProcessor {
         return value;
     }
     private int[] columnProfile(int x, int z) {
-        long key = (long) x << 32 | z & 0xFFFFFFFFL;
-        int[] profile = key == lastColumn ? lastProfile : profiles.get(key);
+        int lx = x + (engine.chunkOffsetX << 4), lz = z + (engine.chunkOffsetZ << 4);
+        if ((lx | lz) < 0 || lx >= PROFILE_SPAN || lz >= PROFILE_SPAN)
+            return profile(x, z);
+        int slot = lx + PROFILE_SPAN * lz;
+        int[] profile = profiles[slot];
         if (profile == null) {
-            profile = profile(x, z);
-            profiles.put(key, profile);
+            profile = profiles[slot] = profile(x, z);
+            profileSlots[profileCount++] = slot;
         }
-        lastColumn = key;
-        lastProfile = profile;
         return profile;
     }
     /** The highest y whose direct sky is not full white; every cell above it in the column is. */
@@ -188,9 +191,9 @@ final class RgbPackedSkyColumnProcessor {
     }
     /** Block states may change between operations; never reuse a column across them. */
     void clearProfiles() {
-        profiles.clear();
-        lastColumn = Long.MIN_VALUE;
-        lastProfile = null;
+        for (int i = 0; i < profileCount; i++)
+            profiles[profileSlots[i]] = null;
+        profileCount = 0;
     }
     private boolean hasCachedSection(int cx, int cz) {
         for (int sy = engine.minLightSection; sy <= engine.maxLightSection; sy++)
@@ -238,14 +241,20 @@ final class RgbPackedSkyColumnProcessor {
         return out.toIntArray();
     }
     private void direct(int x, int startY, int z, boolean extrude, boolean delayed) {
-        if (directAt(x, startY + 1, z) == 0)
+        // Walk the column profile alongside y instead of looking each cell up from the top.
+        int[] profile = columnProfile(x, z);
+        int value = PackedRgbLight.ALL_CHANNELS, next = 0;
+        for (; next < profile.length && profile[next] > startY; next += 2)
+            value = profile[next + 1];
+        if (value == 0)
             return;
         checkNull(x >> 4, startY >> 4, z >> 4, extrude);
         long directions = PulsarEngine.AxisDirection.POSITIVE_Y.everythingButThisDirection;
         for (int y = startY; y >= engine.minLightSection << 4; y--) {
             if ((y & 15) == 15)
                 checkNull(x >> 4, y >> 4, z >> 4, extrude);
-            int value = directAt(x, y, z);
+            for (; next < profile.length && profile[next] >= y; next += 2)
+                value = profile[next + 1];
             if (value == 0)
                 break;
             var state = engine.getBlockState(x, y, z);

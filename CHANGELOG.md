@@ -84,6 +84,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer spreads between neighbouring columns that are both open to the sky, as in SCALAR mode.
 - Reduce lighting worker time in RGB mode by a further 2-3%. Each light update now writes back
   only the sections it used, and the sky column scan passes over open air without per-block lookups.
+- Speed up the direct sky pass over a new chunk in RGB mode by about 10%, which is 1-2% of the
+  lighting work. Each column's direct sky is now looked up from an array and followed down the column.
 
 ### Removed
 
