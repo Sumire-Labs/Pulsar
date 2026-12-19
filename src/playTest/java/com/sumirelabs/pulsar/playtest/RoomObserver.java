@@ -235,7 +235,7 @@ public final class RoomObserver {
     private WallColor readWall(Minecraft mc) {
         Framebuffer frame = mc.getFramebuffer();
         int target = OpenGlHelper.isFramebufferEnabled() ? frame.framebufferObject : 0;
-        GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
+        GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
         if (target < 0 || GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING) != target
             || GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING) != target
             || GL11.glGetInteger(GL11.GL_READ_BUFFER) != (target == 0 ? GL11.GL_BACK : GL30.GL_COLOR_ATTACHMENT0)

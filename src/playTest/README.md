@@ -5,7 +5,7 @@ Build the distributable and the optional Forge client observer with
 `build/playtest/pulsar-play-test.jar`. The regular Pulsar JAR is in
 `build/libs`.
 
-1. Install both JARs in a Cleanroom 1.12.2 dedicated server with a **disposable
+1. Install both JARs in a Forge or Cleanroom 1.12.2 dedicated server with a **disposable
    flat world**. Set Pulsar to `RGB`, gameplay light to `RGB_MAX`, and add
    `-Dpulsar.preparePlayTestRoom=true` to the server JVM. On startup the fixture
    sets the spawn and builds a closed stone room with a glowstone lamp at
