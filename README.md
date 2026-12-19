@@ -2,7 +2,8 @@
 
 ## Overview
 
-Pulsar is a lighting engine mod for Cleanroom, based on Starlight and SuperNova.
+Pulsar is a lighting engine mod for Minecraft 1.12.2 (Forge and Cleanroom), based on Starlight and SuperNova.
+On Forge it requires [MixinBooter](https://www.curseforge.com/minecraft/mc-mods/mixin-booter); Cleanroom includes it.
 It replaces Minecraft's vanilla lighting engine with queue-based breadth-first search (BFS) light propagation derived from Starlight.
 It offers a non-colored SCALAR lighting mode like Starlight and a full RGB colored lighting mode like SuperNova.
 
@@ -203,7 +204,8 @@ For an end-to-end lighting check, the [dedicated-server play test](src/playTest/
 - [Starlight](https://github.com/PaperMC/Starlight): The foundation for the lighting engine's architecture and core algorithms.
 - [SuperNova](https://github.com/GTNewHorizons/SuperNova): The source of the ported lighting engine, per-world task management, and packed RGB propagation code.
 - [Alfheim](https://github.com/Red-Studio-Ragnarok/Alfheim): A reference for various lighting bug fixes.
-- [CleanroomDevEnv](https://github.com/Sumire-Labs/CleanroomDevEnv): 
+- MDK-Collection (Sumire Labs): The 1.12.2 Forge development kit this project is built on.
+- RetroFuturaGradle and JvmDowngrader: Build plugins for the Forge toolchain and for running modern Java source on Java 8.
 - CleanroomVersioning: Build plugin for version management.
 - TokenEnvoy: Build plugin for embedding metadata at build time.
 

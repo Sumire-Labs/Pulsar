@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Pulsar now runs on Forge 1.12.2 with Java 8, as well as on Cleanroom, from one jar. It is built
+  against Forge and requires MixinBooter, which Cleanroom includes. The Cleanroom version
+  requirement is removed.
 - RGB: world generation no longer relights a block whose colour and filter did not change, such as stone
   turning into ore. It relit about ten times the positions scalar mode does; lighting work while
   generating chunks drops by about a third.
