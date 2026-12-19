@@ -1,4 +1,4 @@
-// Development names (MCP stable_39); consumers supply their own Cleanroom platform.
+// Development names (MCP stable_39); consumers supply their own Forge or Cleanroom platform.
 // This artifact is compile-only. Runtime implementations come from the full mod.
 def publicApiTypes = [
         'BlockLightColors', 'BlockLightFilters', 'ColoredLightSource', 'ColoredTranslucency',
@@ -11,7 +11,8 @@ def apiJar = tasks.register('apiJar', Jar) {
     group = 'build'
     description = 'Build the compile-only public API jar (development mappings).'
     archiveClassifier = 'api'
-    from(sourceSets.main.output) {
+    // Java 8 bytecode from the downgraded development jar, so a Java 8 consumer can compile against it.
+    from(zipTree(tasks.named('shadeDowngradedApi').flatMap { it.archiveFile })) {
         include publicApiTypes.collect { apiPath + it + '.class' }
     }
     manifest.attributes('Pulsar-API-Usage': 'compile-only; requires full Pulsar at runtime')
@@ -46,7 +47,7 @@ publishing {
             artifact(apiSourcesJar) { classifier = 'sources' }
             pom {
                 name = 'Pulsar public API'
-                description = 'Compile-only API in MCP stable_39 names. Requires Cleanroom and the matching full Pulsar mod at runtime.'
+                description = 'Compile-only API in MCP stable_39 names. Requires Forge or Cleanroom and the matching full Pulsar mod at runtime.'
                 url = mod_url
                 licenses {
                     license {
@@ -64,4 +65,10 @@ publishing {
             url = layout.buildDirectory.dir('api-repository')
         }
     }
+}
+
+// Only the compile-only API is published to Maven. The full Mod jar would expose the game and renderer
+// dependency graph, and is distributed through CurseForge, Modrinth and GitHub Releases.
+tasks.withType(AbstractPublishToMaven).configureEach {
+    onlyIf { publication.name != 'mavenJava' }
 }
