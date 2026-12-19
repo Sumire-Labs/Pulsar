@@ -27,7 +27,8 @@ public final class OptifineRendererShape implements IClassTransformer {
         for (var method : node.methods) {
             if (method.name.equals("renderQuadsSmooth"))
                 method.name = "fixture$renderQuadsSmooth";
-            for (var instruction : method.instructions) {
+            // ASM 5, which Forge ships, has no Iterable instruction list.
+            for (var instruction : method.instructions.toArray()) {
                 if (instruction instanceof MethodInsnNode call && call.owner.equals(node.name)
                     && call.name.equals("renderQuadsSmooth"))
                     call.name = "fixture$renderQuadsSmooth";

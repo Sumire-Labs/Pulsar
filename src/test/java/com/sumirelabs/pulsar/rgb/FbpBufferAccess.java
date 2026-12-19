@@ -32,7 +32,7 @@ public final class FbpBufferAccess implements IClassTransformer {
         if (bytes == null || (!buffer && !cube))
             return bytes;
         ClassWriter writer = new ClassWriter(0);
-        new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9, writer) {
+        new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM5, writer) {
 
             private int opened(int access) {
                 return (access & ~(Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED)) | Opcodes.ACC_PUBLIC;
@@ -51,7 +51,7 @@ public final class FbpBufferAccess implements IClassTransformer {
                 MethodVisitor method = super.visitMethod(access, name, descriptor, signature, exceptions);
                 if (!cube)
                     return method;
-                return new MethodVisitor(Opcodes.ASM9, method) {
+                return new MethodVisitor(Opcodes.ASM5, method) {
 
                     @Override
                     public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean itf) {

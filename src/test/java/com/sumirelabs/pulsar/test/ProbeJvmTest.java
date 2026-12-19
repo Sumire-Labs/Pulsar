@@ -29,6 +29,8 @@ class ProbeJvmTest {
 
     @Test
     void actualChildRetainsLongClasspathOrderAndQuotedArguments() throws Exception {
+        // The @argument file under test needs Java 9; Java 8 children take their classpath from CLASSPATH.
+        org.junit.jupiter.api.Assumptions.assumeFalse(ProbeJvm.legacyLauncher(), "Needs @argument files (Java 9+)");
         var charset = Charset.forName(System.getProperty("native.encoding")).newEncoder();
         String name = charset.canEncode("日本語ソ表") ? "日本語ソ表" : charset.canEncode("é") ? "é" : "portable";
         Path first = Files.createDirectory(directory.resolve("first " + name));

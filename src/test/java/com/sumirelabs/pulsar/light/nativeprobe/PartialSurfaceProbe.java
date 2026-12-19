@@ -131,7 +131,7 @@ public final class PartialSurfaceProbe {
             String variant = "facing=" + state.getValue(BlockStairs.FACING).getName() + ",half="
                 + state.getValue(BlockStairs.HALF).getName() + ",shape=" + state.getValue(BlockStairs.SHAPE).getName();
             try (var reader = resource("assets/minecraft/blockstates/oak_stairs.json")) {
-                JsonObject description = JsonParser.parseReader(reader).getAsJsonObject().getAsJsonObject("variants")
+                JsonObject description = new JsonParser().parse(reader).getAsJsonObject().getAsJsonObject("variants")
                     .getAsJsonObject(variant);
                 model = new ResourceLocation("block/" + description.get("model").getAsString());
                 rotation = ModelRotation.getModelRotation(description.has("x") ? description.get("x").getAsInt() : 0,

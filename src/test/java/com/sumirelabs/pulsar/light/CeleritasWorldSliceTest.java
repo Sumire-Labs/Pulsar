@@ -46,7 +46,7 @@ class CeleritasWorldSliceTest {
             "-Dfoundation.loadsall=true", "-Dissue20.worldSlice=true",
             "-Djdk.net.unixdomain.tmpdir=" + directory.toAbsolutePath(), "-cp",
             config + separator + ProbeJvm.classpath("classpath") + separator + celeritas,
-            "top.outlands.foundation.boot.Foundation", "--gameDir", directory.toString(),
+            com.sumirelabs.pulsar.test.ProbeJvm.LAUNCHER, "--gameDir", directory.toString(),
             "--tweakClass", "com.sumirelabs.pulsar.light.nativeprobe.CornerLightTweaker",
             "--tweakClass", "org.spongepowered.asm.launch.MixinTweaker")
             .directory(directory.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();

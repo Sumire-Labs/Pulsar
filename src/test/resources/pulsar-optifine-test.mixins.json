@@ -2,7 +2,7 @@
   "required": true,
   "plugin": "com.sumirelabs.pulsar.core.RgbMixinSelection",
   "minVersion": "0.8.7",
-  "compatibilityLevel": "JAVA_25",
+  "compatibilityLevel": "JAVA_8",
   "package": "com.sumirelabs.pulsar.mixin",
   "mixins": [
     "MixinBlockModelRendererLight",

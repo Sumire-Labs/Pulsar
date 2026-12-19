@@ -27,7 +27,7 @@ class CclRenderTintTest {
             "general {\nI:configVersion=2\nS:lightingMode=RGB\n}\n");
         Path log = home.resolve("probe.log");
         var command = List.of("-Dfoundation.loadsall=true", "-Dpulsar.cclRenderProbe=true", "-cp",
-            ProbeJvm.classpath("classpath"), "top.outlands.foundation.boot.Foundation", "--gameDir", home.toString(),
+            ProbeJvm.classpath("classpath"), com.sumirelabs.pulsar.test.ProbeJvm.LAUNCHER, "--gameDir", home.toString(),
             "--tweakClass", "com.sumirelabs.pulsar.light.nativeprobe.CornerLightTweaker",
             "--tweakClass", "org.spongepowered.asm.launch.MixinTweaker");
         Process child = ProbeJvm.builder(home, command).directory(home.toFile()).redirectErrorStream(true)

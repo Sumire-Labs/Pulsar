@@ -29,7 +29,7 @@ class DynamicLightIntegrationTest {
             "-Dfoundation.loadsall=true", "-Dpulsar.dynamicProbe=true",
             "-Djdk.net.unixdomain.tmpdir=" + directory.toAbsolutePath(),
             "-cp", config + System.getProperty("path.separator") + ProbeJvm.classpath("classpath"),
-            "top.outlands.foundation.boot.Foundation", "--gameDir", directory.toString(),
+            com.sumirelabs.pulsar.test.ProbeJvm.LAUNCHER, "--gameDir", directory.toString(),
             "--tweakClass", "com.sumirelabs.pulsar.light.nativeprobe.CornerLightTweaker",
             "--tweakClass", "org.spongepowered.asm.launch.MixinTweaker")
             .directory(directory.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();

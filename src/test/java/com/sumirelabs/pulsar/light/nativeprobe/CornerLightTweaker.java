@@ -12,7 +12,6 @@ import org.spongepowered.asm.launch.MixinBootstrap;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.Mixins;
 
-import com.cleanroommc.common.CleanroomEnvironment;
 import com.llamalad7.mixinextras.MixinExtrasBootstrap;
 
 import net.minecraft.launchwrapper.ITweaker;
@@ -24,8 +23,44 @@ import net.minecraftforge.fml.relauncher.Side;
 public final class CornerLightTweaker implements ITweaker {
 
     public CornerLightTweaker() {
-        CleanroomEnvironment.setSide(Side.CLIENT);
+        try {
+            // Cleanroom wants the side before its launch handler exists; Forge has no such class.
+            Class.forName("com.cleanroommc.common.CleanroomEnvironment").getMethod("setSide", Side.class)
+                .invoke(null, Side.CLIENT);
+        } catch (ClassNotFoundException forge) {
+            // Forge reads the side from its launch handler. Its Mixin comes from MixinBooter, whose service
+            // the launch class loader would otherwise define a second time, apart from the bootstrap's copy.
+            for (String part : new String[]{"launch", "lib", "logging", "mixin", "obfuscation", "service",
+                "transformers", "util"})
+                Launch.classLoader.addClassLoaderExclusion("org.spongepowered.asm." + part + ".");
+            Launch.classLoader.addClassLoaderExclusion("zone.rong.mixinbooter.");
+            Launch.classLoader.addClassLoaderExclusion("com.llamalad7.");
+            // As Forge's own tweaker does, so the injected home set below is the one the game classes read.
+            Launch.classLoader.addClassLoaderExclusion("net.minecraftforge.fml.relauncher.");
+            Launch.classLoader.addClassLoaderExclusion("net.minecraftforge.classloading.");
+            Launch.classLoader.addClassLoaderExclusion("org.objectweb.asm.");
+            forgetOwnPackageExclusion();
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(failure);
+        }
         Launch.blackboard.put("forgeLaunchArgs", new HashMap<String, String>());
+        // Forge resolves config paths against the injected home as soon as a Mixin plugin reads a config.
+        acceptOptions(null, Launch.minecraftHome, null, null);
+    }
+
+    /**
+     * LaunchWrapper keeps a tweaker's whole package out of the launch class loader. The probes share this
+     * package, and one loaded outside would reach game classes no transformer has seen.
+     */
+    private static void forgetOwnPackageExclusion() {
+        try {
+            var exclusions = LaunchClassLoader.class.getDeclaredField("classLoaderExceptions");
+            exclusions.setAccessible(true);
+            ((java.util.Set<?>) exclusions.get(Launch.classLoader))
+                .remove(CornerLightTweaker.class.getPackage().getName());
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(failure);
+        }
     }
 
     public void acceptOptions(List<String> args, File game, File assets, String version) {
