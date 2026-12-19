@@ -4,22 +4,21 @@
 
 package com.sumirelabs.pulsar.light;
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.IntConsumer;
 
 /** Single-writer primitive table. A slot's key never changes after release publication. */
 final class PublishedIntTable<V> {
 
-    private static final VarHandle VALUE = MethodHandles.arrayElementVarHandle(Object[].class);
     private static final Object REMOVED = new Object();
     private static final class Table {
 
         final int[] keys;
-        final Object[] values;
+        // Readers load a slot without a lock; lazySet publishes it in order, as a release store does.
+        final AtomicReferenceArray<Object> values;
         Table(int capacity) {
             keys = new int[capacity];
-            values = new Object[capacity];
+            values = new AtomicReferenceArray<>(capacity);
         }
 
     }
@@ -37,9 +36,9 @@ final class PublishedIntTable<V> {
     @SuppressWarnings("unchecked")
     V get(int key) {
         Table current = table;
-        int mask = current.values.length - 1;
+        int mask = current.values.length() - 1;
         for (int slot = hash(key) & mask;; slot = (slot + 1) & mask) {
-            Object value = VALUE.getAcquire(current.values, slot);
+            Object value = current.values.get(slot);
             if (value == null)
                 return null;
             // Acquire the value before reading its immutable key. Deleted slots
@@ -53,21 +52,22 @@ final class PublishedIntTable<V> {
         if (value == null)
             throw new NullPointerException("value");
         Table current = table;
-        if ((used + 1) * 4 >= current.values.length * 3) {
-            current = rebuild(size * 2 < current.values.length ? current.values.length : current.values.length * 2);
+        if ((used + 1) * 4 >= current.values.length() * 3) {
+            current = rebuild(
+                size * 2 < current.values.length() ? current.values.length() : current.values.length() * 2);
         }
-        int mask = current.values.length - 1;
+        int mask = current.values.length() - 1;
         for (int slot = hash(key) & mask;; slot = (slot + 1) & mask) {
-            Object previous = current.values[slot];
+            Object previous = current.values.get(slot);
             if (previous == null) {
                 current.keys[slot] = key;
-                VALUE.setRelease(current.values, slot, value);
+                current.values.lazySet(slot, value);
                 used++;
                 size++;
                 return;
             }
             if (current.keys[slot] == key) {
-                VALUE.setRelease(current.values, slot, value);
+                current.values.lazySet(slot, value);
                 if (previous == REMOVED)
                     size++;
                 return;
@@ -77,14 +77,14 @@ final class PublishedIntTable<V> {
 
     void remove(int key) {
         Table current = table;
-        int mask = current.values.length - 1;
+        int mask = current.values.length() - 1;
         for (int slot = hash(key) & mask;; slot = (slot + 1) & mask) {
-            Object previous = current.values[slot];
+            Object previous = current.values.get(slot);
             if (previous == null)
                 return;
             if (current.keys[slot] == key) {
                 if (previous != REMOVED) {
-                    VALUE.setRelease(current.values, slot, REMOVED);
+                    current.values.lazySet(slot, REMOVED);
                     size--;
                 }
                 return;
@@ -94,15 +94,15 @@ final class PublishedIntTable<V> {
 
     private Table rebuild(int capacity) {
         Table old = table, next = new Table(capacity);
-        for (int i = 0; i < old.values.length; i++) {
-            Object value = old.values[i];
+        for (int i = 0; i < old.values.length(); i++) {
+            Object value = old.values.get(i);
             if (value == null || value == REMOVED)
                 continue;
             int slot = hash(old.keys[i]) & (capacity - 1);
-            while (next.values[slot] != null)
+            while (next.values.get(slot) != null)
                 slot = (slot + 1) & (capacity - 1);
             next.keys[slot] = old.keys[i];
-            next.values[slot] = value;
+            next.values.lazySet(slot, value);
         }
         used = size;
         table = next;
@@ -118,8 +118,8 @@ final class PublishedIntTable<V> {
 
     void forEachKey(IntConsumer consumer) {
         Table current = table;
-        for (int i = 0; i < current.values.length; i++) {
-            Object value = VALUE.getAcquire(current.values, i);
+        for (int i = 0; i < current.values.length(); i++) {
+            Object value = current.values.get(i);
             if (value != null && value != REMOVED)
                 consumer.accept(current.keys[i]);
         }

@@ -202,18 +202,21 @@ public final class RgbSnapshot {
         }
         return new RgbSnapshot(minSection, revision, owned, canonical, false, true);
     }
-    private static final java.lang.invoke.VarHandle LONGS = java.lang.invoke.MethodHandles
-        .byteArrayViewVarHandle(long[].class, java.nio.ByteOrder.LITTLE_ENDIAN);
+    /** Eight bytes at a time, low byte first. A buffer view, as Java 8 has no array view handles. */
+    private static java.nio.ByteBuffer longs(byte[] data) {
+        return data == null ? null : java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    }
     private static final long LOW_NIBBLES = 0x0F0F0F0F0F0F0F0FL, CARRY = 0x1010101010101010L;
 
     /** Per-cell maximum of three nibble planes, sixteen cells per step. A null plane is dark. */
     static byte[] maxNibbles(byte[] r, byte[] g, byte[] b) {
         byte[] result = new byte[2048];
+        java.nio.ByteBuffer rs = longs(r), gs = longs(g), bs = longs(b), out = longs(result);
         for (int i = 0; i < 2048; i += 8) {
-            long rv = r == null ? 0L : (long) LONGS.get(r, i);
-            long gv = g == null ? 0L : (long) LONGS.get(g, i);
-            long bv = b == null ? 0L : (long) LONGS.get(b, i);
-            LONGS.set(result, i, maxNibbles(maxNibbles(rv, gv), bv));
+            long rv = rs == null ? 0L : rs.getLong(i);
+            long gv = gs == null ? 0L : gs.getLong(i);
+            long bv = bs == null ? 0L : bs.getLong(i);
+            out.putLong(i, maxNibbles(maxNibbles(rv, gv), bv));
         }
         return result;
     }

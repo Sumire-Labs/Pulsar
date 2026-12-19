@@ -3,7 +3,7 @@
   "refmap": "@{MIXIN_REFMAP}",
   "plugin": "com.sumirelabs.pulsar.core.RgbMixinSelection",
   "package": "com.sumirelabs.pulsar.mixin",
-  "compatibilityLevel": "JAVA_25",
+  "compatibilityLevel": "JAVA_8",
   "target": "@env(DEFAULT)",
   "mixins": [
     "MixinForgeLoginProtocol",

@@ -4,8 +4,7 @@
 
 package com.sumirelabs.pulsar.light;
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
+import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 
@@ -180,12 +179,16 @@ public final class SWMRNibbleArray {
         return new SWMRNibbleArray(data.clone(), INIT_STATE_INIT, false);
     }
 
-    private static final VarHandle WORDS = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.nativeOrder());
+    /** Eight bytes at a time in native order. A buffer view, as Java 8 has no array view handles. */
+    private static ByteBuffer words(final byte[] data) {
+        return ByteBuffer.wrap(data).order(ByteOrder.nativeOrder());
+    }
 
     private static boolean isAllZero(final byte[] data) {
         // Nibble storage is exactly 2048 bytes, so every read is a complete word.
+        final ByteBuffer words = words(data);
         for (int offset = 0; offset < ARRAY_SIZE; offset += Long.BYTES) {
-            if ((long) WORDS.get(data, offset) != 0L)
+            if (words.getLong(offset) != 0L)
                 return false;
         }
         return true;
@@ -340,9 +343,11 @@ public final class SWMRNibbleArray {
 
         int minX = 15, minY = 15, minZ = 15;
         int maxX = -1, maxY = -1, maxZ = -1;
+        final ByteBuffer oldWords = before == null ? null : words(before);
+        final ByteBuffer newWords = after == null ? null : words(after);
         for (int offset = 0; offset < ARRAY_SIZE; offset += Long.BYTES) {
-            final long oldRow = before == null ? 0L : (long) WORDS.get(before, offset);
-            final long newRow = after == null ? 0L : (long) WORDS.get(after, offset);
+            final long oldRow = oldWords == null ? 0L : oldWords.getLong(offset);
+            final long newRow = newWords == null ? 0L : newWords.getLong(offset);
             long different = oldRow ^ newRow;
             if (different == 0L)
                 continue;

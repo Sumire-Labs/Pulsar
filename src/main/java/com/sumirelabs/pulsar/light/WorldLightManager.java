@@ -1163,7 +1163,7 @@ public final class WorldLightManager {
             return;
         }
         if (this.failedRelightAt.size() > failed.length)
-            this.failedRelightAt.keySet().retainAll(it.unimi.dsi.fastutil.longs.LongOpenHashSet.of(failed));
+            this.failedRelightAt.keySet().retainAll(new it.unimi.dsi.fastutil.longs.LongOpenHashSet(failed));
         final long now = this.world.getTotalWorldTime();
         for (final long key : failed) {
             final Chunk chunk = this.loadedChunkMap.get(key);

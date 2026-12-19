@@ -281,7 +281,15 @@ public class PulsarConfig {
 
     /** Calling this method initializes the version guard before registration reads the file. */
     public static void initialize() {
-        ConfigManager.register(PulsarConfig.class);
+        try {
+            // Cleanroom registers a config class on request, before its own scan of the mod.
+            ConfigManager.class.getMethod("register", Class.class).invoke(null, PulsarConfig.class);
+        } catch (NoSuchMethodException forge) {
+            // Forge has no such method; it loads the classes it found by annotation.
+            ConfigManager.sync(Reference.MOD_ID, Config.Type.INSTANCE);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Cannot register the Pulsar config", failure);
+        }
     }
 
     @Mod.EventBusSubscriber(modid = Reference.MOD_ID)
