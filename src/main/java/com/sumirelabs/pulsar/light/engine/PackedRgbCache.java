@@ -38,6 +38,11 @@ final class PackedRgbCache {
     private final int[] packedList;
     private final boolean[] packedListed;
     private int packedCount;
+    // Sections without a packed array whose three planes are all dark or all full, so their reads need not
+    // check six plane flags each time. Cleared wherever planes are bound, replaced, re-initialised or written
+    // back, and when the task ends.
+    private static final byte UNIFORM_UNKNOWN = 0, UNIFORM_ZERO = 1, UNIFORM_FULL = 2;
+    private final byte[] uniform;
     private final boolean[] boundChunks = new boolean[25];
 
     PackedRgbCache(PulsarEngine engine, boolean sky, Set<Chunk> touched) {
@@ -53,6 +58,7 @@ final class PackedRgbCache {
         dirtyMax = new short[count];
         packedList = new int[count];
         packedListed = new boolean[count];
+        uniform = new byte[count];
         Arrays.fill(dirtyMin, (short) 4096);
         Arrays.fill(dirtyMax, (short) -1);
     }
@@ -93,6 +99,7 @@ final class PackedRgbCache {
             int idx = cx + 5 * cz + 25 * cy + engine.chunkSectionIndexOffset;
             for (int c = 0; c < 3; c++)
                 planes[c][idx] = storage.channels[c] == null ? null : storage.channels[c][cy - engine.minLightSection];
+            uniform[idx] = UNIFORM_UNKNOWN;
         }
     }
     void save(Chunk chunk, SWMRNibbleArray[] red) {
@@ -137,6 +144,8 @@ final class PackedRgbCache {
     void discardPacked(int idx) {
         unpack(idx);
         release(idx);
+        // Callers go on to replace or re-initialise the planes; written-back rows may also have lit them.
+        uniform[idx] = UNIFORM_UNKNOWN;
     }
     private void release(int idx) {
         if (packed[idx] == null)
@@ -156,16 +165,26 @@ final class PackedRgbCache {
                 packRow(idx, row, values);
             return values[cell];
         }
+        byte known = uniform[idx];
+        if (known == UNIFORM_ZERO)
+            return 0;
+        if (known == UNIFORM_FULL)
+            return PackedRgbLight.ALL_CHANNELS;
         boolean allZero = true, allFull = true;
         for (int c = 0; c < 3; c++) {
             var nibble = planes[c][idx];
             allZero &= nibble == null || nibble.isZeroUpdating();
             allFull &= nibble != null && nibble.isFullUpdating();
         }
-        if (allZero)
+        if (allZero) {
+            uniform[idx] = UNIFORM_ZERO;
             return 0;
-        if (allFull)
+        }
+        if (allFull) {
+            uniform[idx] = UNIFORM_FULL;
             return PackedRgbLight.ALL_CHANNELS;
+        }
+        // A mixed section gets a packed array here, so later reads take the path above.
         return row(idx, cell >> 4)[cell];
     }
     /** The section's packed values with the given row filled in. Pooled arrays keep stale cells in other rows. */
@@ -250,6 +269,7 @@ final class PackedRgbCache {
         int idx = cx + 5 * cz + 25 * cy + engine.chunkSectionIndexOffset;
         if (planes[0][idx] == null && !initRemoved)
             return;
+        uniform[idx] = UNIFORM_UNKNOWN;
         for (int c = 0; c < 3; c++) {
             SWMRNibbleArray nib = planes[c][idx];
             if (nib == null) {
@@ -265,6 +285,7 @@ final class PackedRgbCache {
     void hide(int cx, int cy, int cz) {
         int idx = cx + 5 * cz + 25 * cy + engine.chunkSectionIndexOffset;
         unpack(idx);
+        uniform[idx] = UNIFORM_UNKNOWN;
         for (int c = 0; c < 3; c++)
             if (planes[c][idx] != null)
                 planes[c][idx].setHidden();
@@ -385,6 +406,7 @@ final class PackedRgbCache {
         packedCount = 0;
         for (var plane : planes)
             Arrays.fill(plane, null);
+        Arrays.fill(uniform, UNIFORM_UNKNOWN);
         Arrays.fill(boundChunks, false);
         Arrays.fill(engine.notifyUpdateCache, false);
     }
