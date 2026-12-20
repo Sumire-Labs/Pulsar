@@ -425,9 +425,9 @@ public final class CclTintObserver {
         double x = view.lastTickPosX + (view.posX - view.lastTickPosX) * partial;
         double y = view.lastTickPosY + (view.posY - view.lastTickPosY) * partial;
         double z = view.lastTickPosZ + (view.posZ - view.lastTickPosZ) * partial;
-        GL11.glGetFloatv(GL11.GL_MODELVIEW_MATRIX, model);
-        GL11.glGetFloatv(GL11.GL_PROJECTION_MATRIX, projection);
-        GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
+        GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, model);
+        GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, projection);
+        GL11.glGetInteger(GL11.GL_VIEWPORT, viewport);
         // The block center, not the face center, so thin pipes are measured on their own front face.
         if (!project((float) (pos.getX() + .5 - x), (float) (pos.getY() + .5 - y), (float) (pos.getZ() + .5 - z))) {
             why = "behind camera";

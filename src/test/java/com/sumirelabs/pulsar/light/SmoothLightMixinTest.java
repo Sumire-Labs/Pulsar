@@ -99,7 +99,7 @@ class SmoothLightMixinTest {
         command.add("-Djdk.net.unixdomain.tmpdir=" + directory.toAbsolutePath());
         command
             .addAll(List.of("-cp", config + separator + classpath + (celeritas.isEmpty() ? "" : separator + celeritas),
-                "top.outlands.foundation.boot.Foundation", "--gameDir", directory.toString(),
+                com.sumirelabs.pulsar.test.ProbeJvm.LAUNCHER, "--gameDir", directory.toString(),
                 "--tweakClass", "com.sumirelabs.pulsar.light.nativeprobe.CornerLightTweaker",
                 "--tweakClass", "org.spongepowered.asm.launch.MixinTweaker"));
         Path log = directory.resolve(wall

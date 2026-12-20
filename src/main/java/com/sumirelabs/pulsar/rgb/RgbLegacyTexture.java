@@ -63,7 +63,7 @@ final class RgbLegacyTexture {
     }
     static void getColor(FloatBuffer target) {
         if (!emulated()) {
-            GL11.glGetTexEnvfv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_COLOR, target);
+            GL11.glGetTexEnv(GL11.GL_TEXTURE_ENV, GL11.GL_TEXTURE_ENV_COLOR, target);
             return;
         }
         try {

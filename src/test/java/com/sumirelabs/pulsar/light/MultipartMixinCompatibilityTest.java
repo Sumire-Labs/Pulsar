@@ -41,7 +41,7 @@ class MultipartMixinCompatibilityTest {
                 "-Dpulsar.traceRenderer=" + !renderer.isEmpty(),
                 "-cp", mixins + System.getProperty("path.separator") + ProbeJvm.classpath("classpath")
                     + (renderer.isEmpty() ? "" : System.getProperty("path.separator") + renderer),
-                "top.outlands.foundation.boot.Foundation", "--gameDir", home.toString(),
+                com.sumirelabs.pulsar.test.ProbeJvm.LAUNCHER, "--gameDir", home.toString(),
                 "--tweakClass", "com.sumirelabs.pulsar.light.nativeprobe.CornerLightTweaker",
                 "--tweakClass", "org.spongepowered.asm.launch.MixinTweaker");
             Process child = ProbeJvm.builder(log.getParent(), command).directory(home.toFile())
@@ -53,7 +53,10 @@ class MultipartMixinCompatibilityTest {
             String output = Files.readString(log);
             assertEquals(0, child.exitValue(), output);
             assertTrue(output.contains("MULTIPART_PASS mode=" + mode), output);
-            output.lines().filter(line -> line.contains("MULTIPART_PASS")).forEach(System.out::println);
+            if (!mode.equals("SCALAR"))
+                assertTrue(output.contains("RGB_CLIENT_COLORS_PASS") && output.contains("RGB_CLIENT_SKY_PASS"), output);
+            output.lines().filter(line -> line.contains("MULTIPART_PASS") || line.contains("RGB_CLIENT_"))
+                .forEach(System.out::println);
         }
     }
 

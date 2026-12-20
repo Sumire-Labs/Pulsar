@@ -27,7 +27,7 @@ class RgbShaderGpuTest {
         var process = ProbeJvm.builder(log.getParent(),
             "-cp", ProbeJvm.classpath("gpuClasspath") + System.getProperty("path.separator")
                 + ProbeJvm.classpath("classpath"),
-            RgbShaderGpuProbe.class.getName())
+            "com.sumirelabs.pulsar.rgb.RgbShaderGpuProbe")
             .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         if (!process.waitFor(60, TimeUnit.SECONDS)) {
             process.destroyForcibly();

@@ -15,6 +15,7 @@ public final class RgbDrawContext {
     private static final class Context {
 
         final RgbDrawState state = new RgbDrawState();
+        final RgbTintField field = new RgbTintField();
         RgbTextureTint texture;
         RgbTextureTint texture() {
             if (texture == null)
@@ -61,12 +62,31 @@ public final class RgbDrawContext {
             return 0;
         if (!available())
             return 0;
-        return enterTint(owner, RgbClient.tintAbgr(0xFFFFFFFF, x, y, z), uniform);
+        return enterTint(owner, RgbClient.tintAbgr(0xFFFFFFFF, x, y, z), uniform, null);
+    }
+    /**
+     * Scope for a block-sized object at x, y, z that its renderer draws from (originX, originY, originZ) in
+     * the current modelview. In colored light it samples a planar tint field through the block's corners,
+     * so neighboring blocks meet without the step that one constant per block leaves at every edge.
+     */
+    public static int enterBlock(Object owner, int x, int y, int z, double originX, double originY,
+        double originZ) {
+        if (RgbShaderRuntime.active())
+            return 0;
+        if (!available())
+            return 0;
+        int tint = RgbClient.tintAbgr(0xFFFFFFFF, x + .5, y + .5, z + .5);
+        Context context = CONTEXT.get();
+        // Neutral light keeps the single sample. Only an outermost scope owns the planes, because a nested
+        // scope could not restore the modelview the outer planes were written in.
+        boolean field = (tint & 0xFFFFFF) != 0xFFFFFF && !context.state.active() && !RgbLegacyTexture.emulated()
+            && context.field.sample(x, y, z, tint, originX, originY, originZ);
+        return enterTint(owner, tint, true, field ? context.field.planes : null);
     }
     public static int enterUnlit() {
-        return state().active() ? enterTint(UNLIT, 0xFFFFFFFF, true) : 0;
+        return state().active() ? enterTint(UNLIT, 0xFFFFFFFF, true, null) : 0;
     }
-    private static int enterTint(Object owner, int tint, boolean uniform) {
+    private static int enterTint(Object owner, int tint, boolean uniform, float[] field) {
         Context context = CONTEXT.get();
         var texture = context.texture();
         boolean owns = !texture.inSession();
@@ -79,6 +99,8 @@ public final class RgbDrawContext {
             return 0;
         }
         try {
+            if (field != null && texture.field(field))
+                context.state.markField();
             texture.update(context.state);
         } catch (Throwable failure) {
             close(token);

@@ -31,6 +31,9 @@ class FbpRgbCompatibilityTest {
     @ParameterizedTest
     @ValueSource(strings = {"legacy", "fancier", "fanciest"})
     void realCubeBuffersKeepPerParticleColorsAndFullbright(String variant) throws Exception {
+        // Fanciest Block Particles is built for Java 25 and loads only on Cleanroom.
+        org.junit.jupiter.api.Assumptions.assumeFalse(variant.equals("fanciest") && ProbeJvm.legacyLauncher(),
+            "Fanciest Block Particles needs Java 25");
         String classpath = ProbeJvm.classpath("fbp." + variant);
         assertNotNull(classpath);
         List<String> extra = new ArrayList<>();
@@ -91,7 +94,7 @@ class FbpRgbCompatibilityTest {
             "-Dfoundation.loadsall=true", "-Dpulsar.fbpProbe=true", "-Dpulsar.fbp.variant=" + variant,
             "-Dpulsar.fbp.mode=" + mode, "-Dpulsar.fbp.root=" + directory,
             "-Djdk.net.unixdomain.tmpdir=" + directory.toAbsolutePath(), "-cp", classpath,
-            "top.outlands.foundation.boot.Foundation", "--gameDir", home.toString(),
+            com.sumirelabs.pulsar.test.ProbeJvm.LAUNCHER, "--gameDir", home.toString(),
             "--tweakClass", "com.sumirelabs.pulsar.light.nativeprobe.CornerLightTweaker",
             "--tweakClass", "org.spongepowered.asm.launch.MixinTweaker")
             .directory(home.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();

@@ -8,8 +8,8 @@ def verifyPulsarJar = tasks.register('verifyPulsarJar') {
     group = 'verification'
     description = 'Checks Pulsar constants, loader requirements and production Mixin mappings.'
     dependsOn tasks.named('verifyModJar')
-    inputs.file(tasks.named('reobfJar').flatMap { it.output })
-    inputs.property('modVersion', versioning.version)
+    inputs.file(tasks.named('reobfJar').flatMap { it.archiveFile })
+    inputs.property('modVersion', project.version.toString())
     doLast {
         def expectedVersion = inputs.properties.modVersion
         new java.util.jar.JarFile(inputs.files.singleFile).withCloseable { jar ->
@@ -35,8 +35,8 @@ def verifyPulsarJar = tasks.register('verifyPulsarJar') {
                 it.name().stringValue() in ['modid', 'version', 'dependencies']
             }?.collectEntries { [(it.name().stringValue()): it.value().stringValue()] }
             if (values?.modid != 'pulsar' || values?.version != expectedVersion ||
-                    values?.dependencies != 'required-after:cleanroom@[0.7.14-alpha,0.8)') {
-                throw new GradleException('Pulsar annotation has incorrect version, Mod ID or Cleanroom requirement.')
+                    values?.dependencies != 'required-after:mixinbooter') {
+                throw new GradleException('Pulsar annotation has incorrect version, Mod ID or MixinBooter requirement.')
             }
             def refmap = new groovy.json.JsonSlurper().parse(bytes('pulsar.refmap.json'))
             ['MixinChunk': 'needsSaving', 'MixinRgbDynamicBuffer': 'putColorRGBA(IIII)V'].each { mixin, selector ->

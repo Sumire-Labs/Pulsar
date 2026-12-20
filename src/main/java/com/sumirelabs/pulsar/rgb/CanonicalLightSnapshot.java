@@ -4,10 +4,9 @@
 
 package com.sumirelabs.pulsar.rgb;
 
-import java.util.Arrays;
-
 import com.sumirelabs.pulsar.light.PulsarChunk;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
+import com.sumirelabs.pulsar.util.ByteArrays;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
 
 /** Frozen gameplay light in an already-sent chunk while a neighbour joins its write region. */
@@ -38,10 +37,10 @@ public final class CanonicalLightSnapshot {
 
     private static boolean sameSky(byte[] before, byte[] source, boolean inherited) {
         if (!inherited || source == DARK || source == RgbSnapshot.saturatedPlane())
-            return Arrays.equals(before, source);
+            return ByteArrays.equals(before, source);
         // Every layer in a missing section inherits the 16x16 bottom face above.
         for (int offset = 0; offset < before.length; offset += LAYER_BYTES)
-            if (!Arrays.equals(before, offset, offset + LAYER_BYTES, source, 0, LAYER_BYTES))
+            if (!ByteArrays.equals(before, offset, offset + LAYER_BYTES, source, 0, LAYER_BYTES))
                 return false;
         return true;
     }
@@ -63,7 +62,7 @@ public final class CanonicalLightSnapshot {
                 int slot = height.getStorageIndex(y);
                 if (slot < 0 || slot >= Integer.SIZE || (sections & (1 << slot)) == 0)
                     continue;
-                if (!Arrays.equals(lightOrDark(block[i]), lightOrDark(blockData(currentBlock[i])))
+                if (!ByteArrays.equals(lightOrDark(block[i]), lightOrDark(blockData(currentBlock[i])))
                     || sky != null && !sameSky(lightOrDark(sky[i]), skySource, inherited))
                     mask |= 1 << slot;
             }

@@ -18,6 +18,9 @@ class DepthsUpdateStorageIndexInvokerTest {
 
     @Test
     void releasedA12FallsBackToHeightContextStorageMapping() throws Exception {
+        // The released jar is built for Java 25 and loads only on Cleanroom.
+        org.junit.jupiter.api.Assumptions.assumeFalse(com.sumirelabs.pulsar.test.ProbeJvm.legacyLauncher(),
+            "Depths Update a12 needs Java 25");
         URL release = Path.of(System.getProperty("pulsar.test.depthsA12")).toUri().toURL();
         try (var loader = new URLClassLoader(new URL[]{release}, getClass().getClassLoader())) {
             Class<?> manager = loader.loadClass("sayys.depthsupdate.core.HeightManager");

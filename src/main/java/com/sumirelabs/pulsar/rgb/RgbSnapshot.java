@@ -4,6 +4,8 @@
 
 package com.sumirelabs.pulsar.rgb;
 
+import com.sumirelabs.pulsar.util.ByteArrays;
+
 /** All three channels become visible together through a single volatile chunk reference. */
 public final class RgbSnapshot {
 
@@ -190,11 +192,11 @@ public final class RgbSnapshot {
                     canonical[s] = b;
                 else {
                     byte[] projected = maxNibbles(r, g, b);
-                    canonical[s] = java.util.Arrays.equals(projected, r)
+                    canonical[s] = ByteArrays.equals(projected, r)
                         ? r
-                        : java.util.Arrays.equals(projected, g)
+                        : ByteArrays.equals(projected, g)
                             ? g
-                            : java.util.Arrays.equals(projected, b)
+                            : ByteArrays.equals(projected, b)
                                 ? b
                                 : retain(projected, compatible ? previous.canonical[s] : null, true);
                 }
@@ -202,20 +204,18 @@ public final class RgbSnapshot {
         }
         return new RgbSnapshot(minSection, revision, owned, canonical, false, true);
     }
-    private static final java.lang.invoke.VarHandle LONGS = java.lang.invoke.MethodHandles
-        .byteArrayViewVarHandle(long[].class, java.nio.ByteOrder.LITTLE_ENDIAN);
     private static final long LOW_NIBBLES = 0x0F0F0F0F0F0F0F0FL, CARRY = 0x1010101010101010L;
 
     /** Per-cell maximum of three nibble planes, sixteen cells per step. A null plane is dark. */
     static byte[] maxNibbles(byte[] r, byte[] g, byte[] b) {
         byte[] result = new byte[2048];
-        for (int i = 0; i < 2048; i += 8) {
-            long rv = r == null ? 0L : (long) LONGS.get(r, i);
-            long gv = g == null ? 0L : (long) LONGS.get(g, i);
-            long bv = b == null ? 0L : (long) LONGS.get(b, i);
-            LONGS.set(result, i, maxNibbles(maxNibbles(rv, gv), bv));
-        }
+        for (int i = 0; i < 2048; i += 8)
+            ByteArrays.putLongLE(result, i, maxNibbles(maxNibbles(word(r, i), word(g, i)), word(b, i)));
         return result;
+    }
+    /** Eight bytes, low byte first. A null plane is dark. */
+    private static long word(byte[] plane, int offset) {
+        return plane == null ? 0L : ByteArrays.getLongLE(plane, offset);
     }
     private static long maxNibbles(long a, long b) {
         return maxLowNibbles(a & LOW_NIBBLES, b & LOW_NIBBLES)
@@ -231,7 +231,7 @@ public final class RgbSnapshot {
         return retain(live, previous, false);
     }
     private static byte[] retain(byte[] live, byte[] previous, boolean frozen) {
-        if (java.util.Arrays.equals(live, previous))
+        if (ByteArrays.equals(live, previous))
             return previous;
         if (live == null)
             return null;
@@ -240,7 +240,7 @@ public final class RgbSnapshot {
             int level = value & 15;
             byte[] cached = CONSTANTS.get(level);
             if (cached != null) {
-                if (java.util.Arrays.equals(live, cached))
+                if (ByteArrays.equals(live, cached))
                     return cached;
             } else {
                 for (byte b : live)
@@ -264,10 +264,10 @@ public final class RgbSnapshot {
     }
     private static byte[] share(byte[] live, byte[] canonical, byte[][][] owned, int channel, int section,
         byte[] previous, boolean frozen) {
-        if (java.util.Arrays.equals(live, canonical))
+        if (ByteArrays.equals(live, canonical))
             return canonical;
         for (int c = 0; c < channel; c++)
-            if (java.util.Arrays.equals(live, owned[c][section]))
+            if (ByteArrays.equals(live, owned[c][section]))
                 return owned[c][section];
         return retain(live, previous, frozen);
     }
@@ -348,7 +348,7 @@ public final class RgbSnapshot {
             if (a == b)
                 continue;
             // For a newly allocated or removed plane, zero nibbles still represent darkness.
-            int start = a == null || b == null ? 0 : java.util.Arrays.mismatch(a, b);
+            int start = a == null || b == null ? 0 : ByteArrays.mismatch(a, b);
             if (start < 0)
                 continue;
             for (int i = start; i < 2048; i++) {
@@ -370,7 +370,7 @@ public final class RgbSnapshot {
         return canonical[s] == null;
     }
     boolean matchesCanonical(int s, byte[] visible) {
-        return java.util.Arrays.equals(canonical[s], visible);
+        return ByteArrays.equals(canonical[s], visible);
     }
     com.sumirelabs.pulsar.light.SWMRNibbleArray canonicalNibble(int s) {
         return com.sumirelabs.pulsar.light.SWMRNibbleArray.fromImmutable(canonical[s]);

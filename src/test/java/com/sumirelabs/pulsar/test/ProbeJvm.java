@@ -18,6 +18,9 @@ public final class ProbeJvm {
 
     private ProbeJvm() {}
 
+    /** Main class that starts the game for a probe: LaunchWrapper, which Forge and its forks share. */
+    public static final String LAUNCHER = "net.minecraft.launchwrapper.Launch";
+
     public static String classpath(String name) throws IOException {
         String file = System.getProperty("pulsar.test.classpathsFile");
         String value;
@@ -42,7 +45,38 @@ public final class ProbeJvm {
         return builder(argumentDirectory, List.of(arguments));
     }
 
+    /** Java 8, which Forge runs on, has no @argument files. */
+    public static boolean legacyLauncher() {
+        return System.getProperty("java.specification.version").startsWith("1.");
+    }
+
+    /**
+     * Java 8: the classpath, the only argument long enough to pass the command-line limit, goes through
+     * the CLASSPATH variable and the rest onto the command line.
+     */
+    private static ProcessBuilder legacyBuilder(List<String> arguments) {
+        var command = new java.util.ArrayList<String>();
+        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        String classpath = null;
+        for (int i = 0; i < arguments.size(); i++) {
+            String argument = arguments.get(i);
+            if (classpath == null && (argument.equals("-cp") || argument.equals("-classpath")))
+                classpath = arguments.get(++i);
+            else
+                command.add(argument);
+        }
+        var builder = new ProcessBuilder(command);
+        if (classpath != null) {
+            if (classpath.length() > 32_000)
+                throw new IllegalStateException("Probe classpath too long for Java 8: " + classpath.length());
+            builder.environment().put("CLASSPATH", classpath);
+        }
+        return builder;
+    }
+
     public static ProcessBuilder builder(Path argumentDirectory, List<String> arguments) throws IOException {
+        if (legacyLauncher())
+            return legacyBuilder(arguments);
         Path file = Files.createTempFile(argumentDirectory, "java-", ".args").toAbsolutePath();
         // The native JDK launcher reads @files before Java's UTF-8 default charset is active.
         var encoder = Charset.forName(System.getProperty("native.encoding")).newEncoder();

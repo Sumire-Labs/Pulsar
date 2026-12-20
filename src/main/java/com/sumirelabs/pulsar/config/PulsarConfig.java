@@ -87,7 +87,8 @@ public class PulsarConfig {
     }
     @Config.Comment({"RGB block and sky light. SCALAR preserves the original engine and memory layout.",
         "RGB adds server-authoritative color; rgbGameplayLight selects gameplay brightness behavior.",
-        "Requires Pulsar on both sides for color. Restart Minecraft and the server to apply.",
+        "A server with Pulsar must use RGB too. On a server without Pulsar, the client computes color",
+        "itself and keeps that server's brightness. Restart Minecraft and the server to apply.",
         "SCALAR is the default; existing explicit RGB settings are retained."})
     @Config.RequiresMcRestart public static LightingMode lightingMode = LightingMode.SCALAR;
 
@@ -281,7 +282,15 @@ public class PulsarConfig {
 
     /** Calling this method initializes the version guard before registration reads the file. */
     public static void initialize() {
-        ConfigManager.register(PulsarConfig.class);
+        try {
+            // Cleanroom registers a config class on request, before its own scan of the mod.
+            ConfigManager.class.getMethod("register", Class.class).invoke(null, PulsarConfig.class);
+        } catch (NoSuchMethodException forge) {
+            // Forge has no such method; it loads the classes it found by annotation.
+            ConfigManager.sync(Reference.MOD_ID, Config.Type.INSTANCE);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Cannot register the Pulsar config", failure);
+        }
     }
 
     @Mod.EventBusSubscriber(modid = Reference.MOD_ID)

@@ -70,6 +70,15 @@ public class ClientProxy extends CommonProxy {
         return com.sumirelabs.pulsar.rgb.CanonicalLightClient.active(world);
     }
     @Override
+    public boolean clientComputesColors() {
+        // The server registers its channels during the handshake, before any world is created.
+        return !com.sumirelabs.pulsar.rgb.RgbClient.serverHasRgbChannel;
+    }
+    @Override
+    public void computedRgb(net.minecraft.world.chunk.Chunk chunk, boolean sky) {
+        com.sumirelabs.pulsar.rgb.RgbClient.computed(chunk, sky);
+    }
+    @Override
     public void clientLightBlockChanged(World world, int x, int y, int z) {
         com.sumirelabs.pulsar.dynamic.DynamicLightClient.blockChanged(world, x, y, z);
     }

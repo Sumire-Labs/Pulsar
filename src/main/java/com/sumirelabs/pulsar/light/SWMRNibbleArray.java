@@ -4,10 +4,9 @@
 
 package com.sumirelabs.pulsar.light;
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
-import java.nio.ByteOrder;
 import java.util.Arrays;
+
+import com.sumirelabs.pulsar.util.ByteArrays;
 
 import net.minecraft.world.chunk.NibbleArray;
 
@@ -125,7 +124,7 @@ public final class SWMRNibbleArray {
     public synchronized void adoptImmutableVisibleData(final byte[] bytes) {
         if (this.retainVisibleStorage || bytes == null || this.storageVisible == null)
             return;
-        if (!Arrays.equals(bytes, this.storageVisible))
+        if (!ByteArrays.equals(bytes, this.storageVisible))
             throw new IllegalArgumentException("Different visible light");
         if (this.storageUpdating == this.storageVisible && !this.updatingDirty) {
             this.storageUpdating = bytes;
@@ -180,17 +179,6 @@ public final class SWMRNibbleArray {
         return new SWMRNibbleArray(data.clone(), INIT_STATE_INIT, false);
     }
 
-    private static final VarHandle WORDS = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.nativeOrder());
-
-    private static boolean isAllZero(final byte[] data) {
-        // Nibble storage is exactly 2048 bytes, so every read is a complete word.
-        for (int offset = 0; offset < ARRAY_SIZE; offset += Long.BYTES) {
-            if ((long) WORDS.get(data, offset) != 0L)
-                return false;
-        }
-        return true;
-    }
-
     public SaveState getSaveState() {
         synchronized (this) {
             final int state = this.stateVisible;
@@ -201,7 +189,7 @@ public final class SWMRNibbleArray {
             if (state == INIT_STATE_UNINIT) {
                 return new SaveState(null, state);
             }
-            final boolean zero = isAllZero(data);
+            final boolean zero = ByteArrays.isAllZero(data);
             if (zero) {
                 return state == INIT_STATE_INIT ? new SaveState(null, INIT_STATE_UNINIT) : null;
             } else {
@@ -335,19 +323,18 @@ public final class SWMRNibbleArray {
     public long changedRenderBounds() {
         final byte[] before = this.storageVisible;
         final byte[] after = this.storageUpdating;
-        if (Arrays.equals(before, after))
+        if (ByteArrays.equals(before, after))
             return -1L;
 
         int minX = 15, minY = 15, minZ = 15;
         int maxX = -1, maxY = -1, maxZ = -1;
         for (int offset = 0; offset < ARRAY_SIZE; offset += Long.BYTES) {
-            final long oldRow = before == null ? 0L : (long) WORDS.get(before, offset);
-            final long newRow = after == null ? 0L : (long) WORDS.get(after, offset);
-            long different = oldRow ^ newRow;
+            // Little-endian words keep cell x in nibble order: x = bit index / 4.
+            final long oldRow = before == null ? 0L : ByteArrays.getLongLE(before, offset);
+            final long newRow = after == null ? 0L : ByteArrays.getLongLE(after, offset);
+            final long different = oldRow ^ newRow;
             if (different == 0L)
                 continue;
-            if (ByteOrder.nativeOrder() == ByteOrder.BIG_ENDIAN)
-                different = Long.reverseBytes(different);
             final int y = offset >> 7;
             final int z = (offset >> 3) & 15;
             minX = Math.min(minX, Long.numberOfTrailingZeros(different) >> 2);
@@ -402,7 +389,7 @@ public final class SWMRNibbleArray {
 
     public boolean hasUpdatingLight() {
         return this.storageUpdating != null && !this.zeroFlag
-            && (this.fullFlag || !isAllZero(this.storageUpdating));
+            && (this.fullFlag || !ByteArrays.isAllZero(this.storageUpdating));
     }
 
     public boolean isFullVisible() {

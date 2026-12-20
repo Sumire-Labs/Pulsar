@@ -21,7 +21,7 @@ import net.minecraftforge.fml.common.event.FMLPostInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
 
-@Mod(modid = Reference.MOD_ID, name = Reference.MOD_NAME, version = Reference.VERSION, acceptableRemoteVersions = "*", dependencies = "required-after:cleanroom@[0.7.14-alpha,0.8)")
+@Mod(modid = Reference.MOD_ID, name = Reference.MOD_NAME, version = Reference.VERSION, dependencies = "required-after:mixinbooter", acceptableRemoteVersions = "*")
 public class Pulsar {
 
     public static final Logger LOGGER = LogManager.getLogger(Reference.MOD_NAME);

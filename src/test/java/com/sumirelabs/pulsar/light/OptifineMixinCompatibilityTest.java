@@ -54,7 +54,7 @@ class OptifineMixinCompatibilityTest {
                     "-Dissue26.mode=" + mode,
                     "-Djdk.net.unixdomain.tmpdir=" + directory.toAbsolutePath(), "-cp",
                     config + System.getProperty("path.separator") + ProbeJvm.classpath("classpath"),
-                    "top.outlands.foundation.boot.Foundation", "--gameDir", home.toString(),
+                    com.sumirelabs.pulsar.test.ProbeJvm.LAUNCHER, "--gameDir", home.toString(),
                     "--tweakClass", "com.sumirelabs.pulsar.light.nativeprobe.CornerLightTweaker",
                     "--tweakClass", "org.spongepowered.asm.launch.MixinTweaker");
                 Process child = ProbeJvm.builder(log.getParent(), command).directory(home.toFile())

@@ -64,7 +64,8 @@ public final class GuiLightingModeSelection extends GuiScreen {
         PulsarConfig.lightingMode = selected;
         PulsarConfig.lightingModeSelected = true;
         // Keep Forge's cached GUI properties consistent with the saved selection.
-        net.minecraftforge.common.config.ConfigManager.sync(PulsarConfig.class);
+        net.minecraftforge.common.config.ConfigManager.sync(com.sumirelabs.pulsar.Reference.MOD_ID,
+            net.minecraftforge.common.config.Config.Type.INSTANCE);
         saveFailed = false;
         if ((selected == PulsarConfig.LightingMode.RGB) != RgbMixinSelection.rgbEnabled()) {
             pendingRestart = selected;

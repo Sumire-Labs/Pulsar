@@ -67,6 +67,40 @@ class RgbDrawStateTest {
         assertEquals(base, s.tintVertex(base, true, false));
     }
     @Test
+    void tintFieldBelongsToItsScopeAndFollowsTheMultiplierGates() {
+        var s = new RgbDrawState();
+        s.lightmap = true;
+        s.markField();
+        assertFalse(s.field());
+        int tile = s.push(new Object(), RED_GREEN, true, false);
+        assertFalse(s.field());
+        s.markField();
+        assertTrue(s.field());
+        // Vertex-colored draws inside the tile still read its constant tint.
+        assertEquals(RED_GREEN, s.tint());
+        int nested = s.push(new Object(), 0xFFFF0000, true, false);
+        assertFalse(s.field());
+        assertTrue(s.uniform());
+        s.pop(nested);
+        assertTrue(s.field());
+        assertEquals(RED_GREEN, s.tint());
+        s.lightmap = false;
+        assertFalse(s.field());
+        s.lightmap = true;
+        s.lightCoordinates(240, 240);
+        assertFalse(s.field());
+        s.lightCoordinates(0, 0);
+        int draw = s.suppressDraw();
+        assertFalse(s.field());
+        s.restoreDraw(draw);
+        assertTrue(s.field());
+        s.pop(tile);
+        assertFalse(s.field());
+        int next = s.push(new Object(), RED_GREEN, true, false);
+        assertFalse(s.field(), "a later scope must not inherit the planes of a closed one");
+        s.pop(next);
+    }
+    @Test
     void finallyClosesNestedWorldAndDrawFramesIncludingGrownStorage() {
         var s = new RgbDrawState();
         int world = s.enterWorld();

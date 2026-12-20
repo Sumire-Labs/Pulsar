@@ -100,8 +100,7 @@ public final class RgbClient {
             RgbShaderRuntime.clear();
         }
     }
-    public static void tick() {
-        World world = Minecraft.getMinecraft().world;
+    private static void adopt(World world) {
         if (owner != world) {
             VIEWS.clear();
             REFRESH.clear();
@@ -110,6 +109,10 @@ public final class RgbClient {
             skyActive = false;
             requested = false;
         }
+    }
+    public static void tick() {
+        World world = Minecraft.getMinecraft().world;
+        adopt(world);
         if (world == null)
             return;
         if (requester != Minecraft.getMinecraft().player) {
@@ -206,6 +209,28 @@ public final class RgbClient {
             }
         });
     }
+    /**
+     * This client computed a snapshot itself: its server sends no colors. Light tasks run on the main thread and
+     * have already queued render updates for the cells they changed, so only the view needs refreshing.
+     */
+    public static void computed(Chunk chunk, boolean sky) {
+        World world = chunk.getWorld();
+        // Like a server that is asked for no colors, leave GPUs that cannot draw them untinted.
+        if (world != Minecraft.getMinecraft().world || !RgbDrawContext.supported())
+            return;
+        // The first light of a new world can run before this tick adopts that world.
+        adopt(world);
+        refresh(chunk);
+        if (sky)
+            skyActive = true;
+        else
+            active = true;
+    }
+    /** A client that computes its own colors relights an opened cell itself before the next frame. */
+    private static boolean computesColors(World world) {
+        var manager = ((com.sumirelabs.pulsar.world.PulsarWorld) world).pulsar$getLightManager();
+        return manager != null && manager.computesClientColors();
+    }
     /** The scalar level of one section as the client's own light storage, kept in step with vanilla's. */
     private static SWMRNibbleArray canonicalNibble(Chunk chunk, com.sumirelabs.pulsar.util.WorldHeightContext height,
         RgbSnapshot snapshot, int i, boolean sky) {
@@ -232,7 +257,7 @@ public final class RgbClient {
      * neighbours gives. The next snapshot from the server replaces it.
      */
     public static void predictOpened(World world, net.minecraft.util.math.BlockPos pos) {
-        if (world != owner || !active && !skyActive)
+        if (world != owner || !active && !skyActive || computesColors(world))
             return;
         int opacity = world.getBlockState(pos).getLightOpacity(world, pos);
         if (opacity >= 15)

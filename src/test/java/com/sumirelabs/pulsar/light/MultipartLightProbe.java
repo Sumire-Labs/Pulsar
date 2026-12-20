@@ -261,6 +261,7 @@ public final class MultipartLightProbe {
         if (rgb) {
             RgbFailureProbe.verify(world);
             com.sumirelabs.pulsar.rgb.RgbClientSkyProbe.verify();
+            RgbClientColorProbe.verify();
         }
         world.manager.shutdown();
         System.out.println("MULTIPART_PASS mode=" + System.getProperty("pulsar.multipartMode")

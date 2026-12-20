@@ -7,8 +7,6 @@ package com.sumirelabs.pulsar.mixin;
 // REID coexistence: REID also @Unique-injects fields onto Chunk. The pulsar$
 // prefix below avoids collisions with its biome-container state.
 
-import java.util.Arrays;
-
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
@@ -27,6 +25,7 @@ import com.sumirelabs.pulsar.light.PulsarChunk;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
 import com.sumirelabs.pulsar.light.WorldLightManager;
 import com.sumirelabs.pulsar.light.engine.PulsarEngine;
+import com.sumirelabs.pulsar.util.ByteArrays;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
 import com.sumirelabs.pulsar.util.WorldUtil;
 import com.sumirelabs.pulsar.world.PulsarWorld;
@@ -371,7 +370,7 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
                 continue;
             final SWMRNibbleArray nibble = this.pulsar$blockNibbles[i];
             final byte[] current = nibble == null ? null : nibble.getVisibleData();
-            if (Arrays.equals(previous[i], current))
+            if (ByteArrays.equals(previous[i], current))
                 continue;
             final int y = ((height.getMinLightSection() + i) << 4) << 8;
             final byte[] before = previous[i];
