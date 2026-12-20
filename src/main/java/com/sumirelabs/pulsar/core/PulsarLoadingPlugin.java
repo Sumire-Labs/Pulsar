@@ -4,23 +4,29 @@
 
 package com.sumirelabs.pulsar.core;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 import javax.annotation.Nullable;
 
 import net.minecraftforge.fml.relauncher.IFMLLoadingPlugin;
 
+import zone.rong.mixinbooter.IEarlyMixinLoader;
+
 /**
- * No-op FML coremod entry point retained to match CleanroomModTemplate's
- * coremod layout.
+ * FML coremod entry point. It registers no ASM transformer.
  *
- * <p>This class does not register an ASM transformer or a mixin config.
- * CleanMix discovers {@code pulsar.mixin.json} through the jar's
- * {@code MixinConfigs} manifest attribute, or through {@code crl.dev.mixin}
- * in development runs. The access transformer is declared separately in the
- * jar manifest and the CleanroomGradle development configuration.
+ * <p>{@code pulsar.mixin.json} is found through the jar's {@code MixinConfigs} manifest attribute, or the
+ * {@code --mixin} argument in development runs. This class adds the optional
+ * {@code pulsar.compat.mixin.json}, whose hooks into other mods are logged and skipped when they no longer fit.
  */
-public class PulsarLoadingPlugin implements IFMLLoadingPlugin {
+public class PulsarLoadingPlugin implements IFMLLoadingPlugin, IEarlyMixinLoader {
+
+    @Override
+    public List<String> getMixinConfigs() {
+        return Collections.singletonList("pulsar.compat.mixin.json");
+    }
 
     @Override
     public @Nullable String[] getASMTransformerClass() {
