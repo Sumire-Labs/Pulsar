@@ -15,7 +15,7 @@ public final class RgbDrawState {
     private int depth, worldDepth, suppression, drawSuppression;
     private Object owner;
     private int tint = 0xFFFFFFFF;
-    private boolean uniform;
+    private boolean uniform, field;
     boolean lightmap, fullBright, poppedSession;
     float lightU, lightV;
 
@@ -37,8 +37,19 @@ public final class RgbDrawState {
     public int tint() {
         return tint;
     }
+    private boolean multiplies() {
+        return active() && uniform && lightmap && !fullBright && drawSuppression == 0;
+    }
     public boolean uniform() {
-        return active() && uniform && lightmap && !fullBright && drawSuppression == 0 && (tint & 0xFFFFFF) != 0xFFFFFF;
+        return multiplies() && (tint & 0xFFFFFF) != 0xFFFFFF;
+    }
+    /** The innermost scope samples the tint field loaded for it instead of its constant tint. */
+    public boolean field() {
+        return field && multiplies();
+    }
+    /** Called once the field for the scope just pushed is loaded; nested scopes start without one. */
+    void markField() {
+        field = active();
     }
     public int push(Object nextOwner, int nextTint, boolean nextUniform, boolean ownsSession) {
         if (depth != 0 && owner == nextOwner)
@@ -50,13 +61,15 @@ public final class RgbDrawState {
             coordinates = Arrays.copyOf(coordinates, coordinates.length * 2);
         }
         colors[depth] = tint;
-        flags[depth] = (lightmap ? 1 : 0) | (fullBright ? 2 : 0) | (uniform ? 4 : 0) | (ownsSession ? 8 : 0);
+        flags[depth] = (lightmap ? 1 : 0) | (fullBright ? 2 : 0) | (uniform ? 4 : 0) | (ownsSession ? 8 : 0)
+            | (field ? 16 : 0);
         coordinates[depth * 2] = lightU;
         coordinates[depth * 2 + 1] = lightV;
         owners[depth] = owner;
         owner = nextOwner;
         tint = nextTint;
         uniform = nextUniform;
+        field = false;
         return ++depth;
     }
     public void pop(int token) {
@@ -72,6 +85,7 @@ public final class RgbDrawState {
         fullBright = (flags[slot] & 2) != 0;
         uniform = (flags[slot] & 4) != 0;
         poppedSession = (flags[slot] & 8) != 0;
+        field = (flags[slot] & 16) != 0;
         owner = owners[slot];
         owners[slot] = null;
     }
