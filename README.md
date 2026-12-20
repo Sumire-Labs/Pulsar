@@ -150,10 +150,6 @@ For an end-to-end lighting check, the [dedicated-server play test](src/playTest/
 - [Starlight](https://github.com/PaperMC/Starlight): The foundation for the lighting engine's architecture and core algorithms.
 - [SuperNova](https://github.com/GTNewHorizons/SuperNova): The source of the ported lighting engine, per-world task management, and packed RGB propagation code.
 - [Alfheim](https://github.com/Red-Studio-Ragnarok/Alfheim): A reference for various lighting bug fixes.
-- MDK-Collection (Sumire Labs): The 1.12.2 Forge development kit this project is built on.
-- RetroFuturaGradle and JvmDowngrader: Build plugins for the Forge toolchain and for running modern Java source on Java 8.
-- CleanroomVersioning: Build plugin for version management.
-- TokenEnvoy: Build plugin for embedding metadata at build time.
 
 ## License
 
