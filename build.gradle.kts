@@ -1,4 +1,3 @@
-import com.diffplug.gradle.spotless.SpotlessExtension
 import com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar
 import com.gtnewhorizons.retrofuturagradle.mcp.InjectTagsTask
 import com.gtnewhorizons.retrofuturagradle.mcp.JSTTransformerTask
@@ -22,7 +21,6 @@ plugins {
     id("com.gtnewhorizons.retrofuturagradle") version "2.0.6"
     id("com.cleanroommc.tokenenvoy") version "3.0.0"
     id("com.gradleup.shadow") version "9.6.1" apply false
-    id("com.diffplug.spotless") version "8.11.0" apply false
     id("org.jetbrains.gradle.plugin.idea-ext") version "1.4.1"
     id("me.modmuss50.mod-publish-plugin") version "2.2.1" apply false
     id("xyz.wagyourtail.jvmdowngrader") version "2.0.1" apply false
@@ -234,7 +232,7 @@ if (modernSyntax) {
 }
 tasks.withType<Jar>().configureEach {
     // JvmDowngrader's jar tasks copy an input jar that already has the notice.
-    if (this !is DowngradeJar && this !is ShadeJar) from("LICENSE.md") { into("META-INF") }
+    if (this !is DowngradeJar && this !is ShadeJar) from("LICENSE") { into("META-INF") }
 }
 tasks.test {
     enabled = testingEnabled
@@ -245,8 +243,7 @@ tasks.test {
 tasks.jar {
     duplicatesStrategy = DuplicatesStrategy.FAIL
     manifest {
-        // The compat config is not required: a third-party hook that no longer fits is logged and skipped.
-        if (mixinEnabled) attributes("MixinConfigs" to "$modId.mixin.json,$modId.compat.mixin.json")
+        if (mixinEnabled) attributes("MixinConfigs" to "$modId.mixin.json")
         if (accessTransformerNames.isNotEmpty()) attributes("FMLAT" to accessTransformerNames.joinToString(" "))
         if (coremodClass.isNotBlank()) {
             attributes("FMLCorePlugin" to coremodClass)
@@ -310,8 +307,7 @@ if (modernSyntax) {
         fun registerDowngradeClasses(name: String, sourceSet: SourceSet) = tasks.register<DowngradeFiles>(name) {
             val classesDirs = sourceSet.output.classesDirs
             inputCollection = classesDirs
-            // Test classes also reference the Mod's compile-only dependencies.
-            classpath = sourceSet.compileClasspath + sourceSets.main.get().compileClasspath
+            classpath = sourceSet.compileClasspath
             dependsOn(sourceSet.classesTaskName)
             outputs.dirs(classesDirs.files.map { temporaryDir.resolve(it.name) })
         }
@@ -328,40 +324,8 @@ if (modernSyntax) {
     }
 }
 
-apply(from = "gradle/scripts/pulsar-test-configurations.gradle")
 apply(from = "gradle/scripts/dependencies.gradle.kts")
-apply(from = "gradle/scripts/pulsar-test-dependencies.gradle")
-apply(from = "gradle/scripts/pulsar-testing.gradle")
 apply(from = "gradle/scripts/runs.gradle.kts")
-if (providers.gradleProperty("pulsarPlayTest").orElse("false").get().toBoolean()) {
-    apply(from = "gradle/scripts/playtest.gradle.kts")
-}
-if (providers.gradleProperty("pulsarLoadTest").orElse("false").get().toBoolean()) {
-    apply(from = "gradle/scripts/loadtest.gradle.kts")
-}
-if (propertyFlag("enable_spotless")) {
-    apply(plugin = "com.diffplug.spotless")
-    configure<SpotlessExtension> {
-        encoding("UTF-8")
-        lineEndings = com.diffplug.spotless.LineEnding.UNIX
-        java {
-            target("src/main/java/**/*.java", "src/test/java/**/*.java", "src/apiExample/java/**/*.java",
-                "src/playTest/java/**/*.java")
-            toggleOffOn()
-            importOrderFile("gradle/spotless/spotless.importorder")
-            removeUnusedImports()
-            eclipse().configFile("gradle/spotless/spotless.eclipseformat.xml")
-            trimTrailingWhitespace()
-            endWithNewline()
-        }
-        format("misc") {
-            target("*.gradle.kts", "*.gradle", "*.properties", ".gitignore", ".gitattributes",
-                "gradle/scripts/*.gradle.kts", "gradle/scripts/*.gradle", ".github/workflows/*.yml")
-            trimTrailingWhitespace()
-            endWithNewline()
-        }
-    }
-}
 
 idea {
     module {
@@ -486,10 +450,8 @@ configure<ModPublishExtension> {
         }
     }
 }
-apply(from = "gradle/scripts/api.gradle")
 apply(from = "gradle/scripts/verification.gradle.kts")
 apply(from = "gradle/scripts/extra.gradle.kts")
-apply(from = "gradle/scripts/pulsar-verification.gradle")
 
 val releaseType = versioning.stage.map { stage ->
     stage.name.lowercase().let { if (it == "rc") "beta" else it }

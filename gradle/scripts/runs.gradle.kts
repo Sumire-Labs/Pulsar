@@ -34,10 +34,7 @@ configure<MinecraftExtension> {
 // Dev runs load the Mod from the project classpath, where FML and MixinBooter skip the jar manifest.
 listOf("runClient", "runServer").forEach { runName ->
     tasks.named<RunMinecraftTask>(runName) {
-        // Keep the client and the server apart, as the Cleanroom runs did: run/client and run/server.
-        workingDir = layout.projectDirectory.dir("run/" + runName.removePrefix("run").lowercase()).asFile
-        doFirst { workingDir.mkdirs() }
-        if (enable_mixin) extraArgs.addAll("--mixin", "$mod_id.mixin.json", "--mixin", "$mod_id.compat.mixin.json")
+        if (enable_mixin) extraArgs.addAll("--mixin", "$mod_id.mixin.json")
         if (coremod_plugin_class.isNotBlank()) extraJvmArgs.add("-Dfml.coreMods.load=$coremod_plugin_class")
     }
 }

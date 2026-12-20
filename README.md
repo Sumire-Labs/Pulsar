@@ -215,4 +215,4 @@ LLMs are used to help write some of Pulsar's code and documentation.
 
 ## License
 
-Pulsar is licensed under [LGPL-3.0](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/LICENSE.md).
+Pulsar is licensed under [LGPL-3.0](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/LICENSE).

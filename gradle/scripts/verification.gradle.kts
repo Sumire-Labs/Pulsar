@@ -63,8 +63,8 @@ val verifyModJar = tasks.register("verifyModJar") {
         }.toSet()
         JarFile(inputFiles.single { it.isFile }).use { jar ->
             val entries = jar.entries().asSequence().toList()
-            if (jar.getJarEntry("META-INF/LICENSE.md") == null) {
-                throw GradleException("Missing license notice: META-INF/LICENSE.md")
+            if (jar.getJarEntry("META-INF/LICENSE") == null) {
+                throw GradleException("Missing license notice: META-INF/LICENSE")
             }
             fun json(name: String): Any {
                 val entry = jar.getJarEntry(name) ?: throw GradleException("Missing jar resource: $name")
@@ -151,12 +151,8 @@ val verifyModJar = tasks.register("verifyModJar") {
             }
             val configs = attributes.getValue("MixinConfigs")
             if (mixinEnabled) {
-                // Pulsar lists a second, optional compat config after the required one.
-                val configNames = configs.orEmpty().split(",")
-                if (configNames.first() != "$mod_id.mixin.json" || configNames.any { jar.getJarEntry(it) == null }) {
-                    throw GradleException("Incorrect MixinConfigs attribute.")
-                }
-                val config = json(configNames.first()) as Map<*, *>
+                if (configs != "$mod_id.mixin.json") throw GradleException("Incorrect MixinConfigs attribute.")
+                val config = json(configs) as Map<*, *>
                 if (config["refmap"] != mixinRefmap) throw GradleException("Mixin config does not use $mixinRefmap.")
                 val refmap = json(mixinRefmap) as Map<*, *>
                 if (refmap["mappings"] !is Map<*, *>) {
