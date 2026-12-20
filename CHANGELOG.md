@@ -5,124 +5,52 @@ All notable changes to Pulsar are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.8.0-beta] - 2026-12-21
 
 ### Added
 
-- Dynamic lights for more entities: items in item frames, items held by mobs and
-  armor stands, blocks carried by endermen and falling blocks, blazes, magma
-  cubes, fireballs, burning arrows, spectral arrows, experience orbs, end
-  crystals, fireworks, shulker bullets, running furnace minecarts and lightning.
-  Any burning entity now glows, not only mobs.
-- Dynamic lights for block entities, with `blockEntityLightSources` enabled:
-  active beacon beams light their surroundings near players, tinted by stained
-  glass, and pedestals and tables listed in `itemDisplayBlockEntities` glow with
-  the items they show. Defaults cover Thaumcraft, Botania, ExtraBotany, Actually
-  Additions, Tinkers' Construct and Blood Magic.
-- `entityLightLevels` and `blockEntityLightLevels` set or disable the light of any
-  entity or block entity by registry ID or class name, with an optional RGB hue,
-  for example `minecraft:xp_orb=0` or `minecraft:bat=6:FA4`.
-- `DynamicLightSources` API for mods to register their own entity and block
-  entity light.
-- Lighting and Dynamic Lights pages in Celeritas' video settings, when Celeritas is installed: lighting
-  mode, RGB blend mode, and the dynamic light settings
-  (mode, update interval, light sources, torches in water, TNT and creeper light).
-- Quality Mode, TNT Lighting Quality and Creeper Lighting Quality are chosen by preset in the
-  Celeritas and Forge config screens (REALTIME/FAST/SLOW, OFF/SIMPLE/FANCY), named as in CeleritasDynamicLights.
-  `pulsar.cfg` still stores numbers, and a Quality Mode value off the presets shows as Custom.
-- TNT and creeper light work like CeleritasDynamicLights: SIMPLE keeps level 10, FANCY
-  brightens to 10 as the TNT fuse runs out or the creeper swells. `tntLightingQuality` and
-  `creeperLightingQuality` (0 OFF, 1 SIMPLE, 2 FANCY) replace `tntFlashIntervalTicks` and
-  `creeperFlashIntervalTicks`, which are removed from existing configs.
+- Dynamic light for more entities: held items, item frames, projectiles, XP orbs, burning mobs and more.
+- Dynamic light for beacon beams and item-display pedestals (`blockEntityLightSources`).
+- `entityLightLevels` / `blockEntityLightLevels`: set or disable any entity's light, optionally tinted.
+- `DynamicLightSources` API for other mods.
+- Lighting and Dynamic Lights pages in Celeritas' video settings.
+- CeleritasDynamicLights-style presets for Quality Mode and TNT/creeper light (OFF/SIMPLE/FANCY).
+- RGB colors on servers without Pulsar, computed by the client.
 
 ### Changed
 
-- Pulsar now runs on Forge 1.12.2 with Java 8, as well as on Cleanroom, from one jar. It is built
-  against Forge and requires MixinBooter, which Cleanroom includes. The Cleanroom version
-  requirement is removed.
-- RGB: world generation no longer relights a block whose colour and filter did not change, such as stone
-  turning into ore. It relit about ten times the positions scalar mode does; lighting work while
-  generating chunks drops by about a third.
-- The server now always lights on the shared worker pool. The separate sky and block threads used by
-  `experimentalServerLightThreads=0` are gone: once block changes were handed over per tick they were
-  no faster than a pool of two, so `0` now means a pool of two threads. Existing configs keep working.
-- Chunk generation spends far less time on lighting. The server now hands a chunk's block changes to
-  the lighting workers once per tick instead of a few at a time, which cuts the work that is repeated
-  for every hand-off. With four players flying through new terrain, lighting worker time fell by about
-  45% in both SCALAR and RGB mode. Light checked against a full relight stayed identical.
-- Dynamic light defaults now match CeleritasDynamicLights at its highest quality:
-  `updateIntervalTicks` 1 (REALTIME), `blockEntityLightSources` on, and TNT and
-  creeper lighting FANCY.
-- Dynamic lights are no longer experimental and are on by default (`dynamicLights.enabled`).
-  Config version 4 turns `enabled` on once in existing `pulsar.cfg` files; it can be
-  turned off again afterwards. Other existing values are kept.
-- Terrain meshing with many dynamic lights is much faster: each chunk section now samples only
-  the lights that can reach it instead of every light in the world. With 240 moving lights in
-  a large modpack, average FPS rose from about 100 to about 290.
-- Moving dynamic lights keep up when there are many of them: moved lights may use the whole 2 ms
-  capture budget (up to 16 per tick) instead of sharing two captures per tick with every stationary
-  refresh. Players' own lights go first, then lights within 96 blocks of a player; a farther light
-  waits at most about a second. With 240 constantly moving lights, the wait for a moved light fell
-  from 47 ticks (median) and over 100 seconds (worst) to 11 ticks and 21 ticks.
-- The load test times each tick from its start, including the scenario's own block changes, and
-  has a `dynamic` scenario with moving light sources. `reobfLoadTestJar` builds a driver that runs
-  in a modpack client.
-- The local player's own dynamic light is computed on the client, so a light taken in
-  hand appears at once and follows a moving player instead of waiting for the server's
-  field and stopping at its edge. Other players and entities still use the server's light.
-- Light queries from the world (mob spawning, crops, mob AI) no longer allocate an object on
-  every call. They also skip the dynamic light lookup when gameplay dynamic light is off or the
-  position is already at full light. The Thaumcraft crystal light hook no longer allocates either.
-- An update to JSON Paintings, Fancier/Fanciest Block Particles or Celeritas that changes the code
-  Pulsar's appearance fixes attach to no longer stops the game from starting. Painting smooth
-  lighting, RGB particle tinting and the Celeritas smooth-light and partial-face corrections now
-  load from a separate, non-required mixin config (`pulsar.compat.mixin.json`); a fix that no
-  longer fits is skipped and the game starts without it. Other Celeritas, Nature's Compass,
-  Thaumcraft and CBMultipart integrations still stop startup when they cannot be applied.
-- Reduce lighting worker CPU time in RGB mode by about a tenth under frequent block light
-  changes. Workers now unpack and write back only the rows of a section a light update touches,
-  instead of whole sections, and build the gameplay light of a changed chunk eight cells at a time.
-  Servers also no longer collect render update positions that only clients use.
-- Reduce the lighting work for newly generated chunks in RGB mode by a few percent. Sky light no
-  longer spreads between neighbouring columns that are both open to the sky, as in SCALAR mode.
-- Reduce lighting worker time in RGB mode by a further 2-3%. Each light update now writes back
-  only the sections it used, and the sky column scan passes over open air without per-block lookups.
-- Speed up the direct sky pass over a new chunk in RGB mode by about 10%, which is 1-2% of the
-  lighting work. Each column's direct sky is now looked up from an array and followed down the column.
+- Runs on Forge 1.12.2 (Java 8) as well as Cleanroom, from one jar; requires MixinBooter.
+- Dynamic lights are on by default and no longer experimental.
+- Dynamic light defaults match CeleritasDynamicLights at its highest quality.
+- The local player's own dynamic light is computed on the client and follows without delay.
+- Much faster terrain meshing with many dynamic lights (about 100 to 290 FPS with 240 lights).
+- Moving dynamic lights keep up when many lights are loaded.
+- About 45% less lighting worker time while generating chunks.
+- The server always uses the shared lighting pool; `experimentalServerLightThreads=0` now means two.
+- RGB: world generation skips relighting blocks whose color did not change (about a third less work).
+- RGB: several lighting worker speedups for block changes and new chunks.
+- World light queries no longer allocate objects.
+- Appearance fixes for JSON Paintings, Fancier Block Particles and Celeritas can no longer block startup.
+- Load test: ticks are timed from their start, and a new `dynamic` scenario has moving light sources.
 
 ### Removed
 
-- `dedicatedServerBatchBudgetMs`, which only applied to the removed sky and block threads.
-- The undocumented `-Dpulsar.rgb.packed=false` switch and the per-channel RGB engines it selected.
-  The packed RGB engine has been the only one used by default; the old engines remain as a
-  reference in the tests.
+- `dedicatedServerBatchBudgetMs`.
+- `tntFlashIntervalTicks` and `creeperFlashIntervalTicks`, replaced by the TNT and creeper light presets.
+- The undocumented `-Dpulsar.rgb.packed=false` switch.
 
 ### Fixed
 
-- Breaking a block while carrying a light no longer leaves its place and its break particles black for up to
-  half a second. The carried light is now worked out again as soon as a block near the player changes.
-- RGB: breaking a block no longer leaves its place black for a moment, with black break particles, until
-  the server's light arrives. The client now lights the opened cell from its neighbours at once.
-- A dedicated server no longer crashes when a player without a network connection logs
-  out, which other mods can cause.
-- A server no longer crashes with a ConcurrentModificationException in the dynamic light tick when
-  another mod loads a block entity or entity while Pulsar asks its blocks and items for their light.
-- Light no longer leaks into solid blocks, and stays there, when a chunk section gains a
-  new kind of block while its lighting is being updated. Vanilla grows a section's block
-  storage in place, briefly showing it as air to the lighting threads; Pulsar now grows it
-  off to the side and swaps it in. The table that maps a section's block ids is also given
-  enough room up front, so vanilla no longer empties and refills it in place.
-- RGB mode no longer leaves full skylight in and below a block placed under open sky
-  when several blocks in the same column change in quick succession.
-- Colored block light no longer washes out to white anywhere open to the sky at night.
-  The client never updates the vanilla sky darkening after loading a world, so RGB
-  tinting treated night skylight as full daylight; Pulsar now recomputes it every tick.
-- A newly placed light source with a position-dependent color, for example a ProjectRed lamp,
-  no longer flashes white before taking its color. Lighting workers used the default white
-  hue until the server sampled the real color at the end of the tick; they now wait for it.
-- A light source with a position-dependent color lights up about a tick sooner after it is
-  placed or changed. The server now samples its color when the change is reported, so
-  lighting is calculated once instead of a second time after the end of the tick.
+- Breaking a block while carrying a light no longer leaves the spot black for a moment.
+- RGB: a broken block's spot and particles no longer stay black until the server's light arrives.
+- A player without a network connection logging out no longer crashes a dedicated server.
+- Another mod loading a block entity or entity no longer crashes the dynamic light tick.
+- Light no longer leaks into solid blocks when a section gains a new kind of block.
+- RGB: a block placed under open sky no longer keeps full skylight in and below it.
+- RGB: colored light no longer washes out to white under the night sky.
+- Position-dependent colored lights (e.g. ProjectRed lamps) light up a tick sooner, without a white flash.
+- RGB: tile entities in mixed colored light blend smoothly instead of taking one color per block.
+- RGB: sky light updates no longer reach into chunks that other lighting workers own.
 
 ## [0.7.7-beta] - 2026-12-08 - Fixes for Distant Horizons, Fluidlogged API and moving dynamic lights
 
