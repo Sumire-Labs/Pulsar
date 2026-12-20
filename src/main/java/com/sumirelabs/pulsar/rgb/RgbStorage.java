@@ -5,15 +5,15 @@
 package com.sumirelabs.pulsar.rgb;
 
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
+import com.sumirelabs.pulsar.util.ByteArrays;
 
 /** Mutable engine storage, written only inside its lighting-lane reservation. */
 public final class RgbStorage {
 
     private static final byte[] FULL_SKY = RgbSnapshot.saturatedPlane();
-    private static final byte[] DARK = new byte[2048];
-    /** Vectorized scan for any nonzero nibble. */
+    /** Word-at-a-time scan for any nonzero nibble. */
     private static boolean hasLight(byte[] bytes) {
-        return java.util.Arrays.mismatch(bytes, DARK) >= 0;
+        return !ByteArrays.isAllZero(bytes);
     }
     public final SWMRNibbleArray[][] channels = new SWMRNibbleArray[3][];
     public final boolean[][] empty = new boolean[3][];
