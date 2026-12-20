@@ -79,6 +79,7 @@ public final class ReferenceLightProbe {
         }
         BlockLightColors.freeze();
         verifySkyColumnEdits();
+        verifyPackedSkyNullChecks();
         int comparisons = 0;
         for (int minSection : new int[]{0, -2})
             for (int seed : new int[]{91, 48392})
@@ -170,6 +171,48 @@ public final class ReferenceLightProbe {
             throw new AssertionError("Open column did not return to white sky");
     }
 
+    // A queued cell in a neighbouring chunk checks the null sky sections at its y. The check must initialise
+    // the task's 3x3 and leave the halo, whose chunks other tasks may be writing, untouched.
+    private static void verifyPackedSkyNullChecks() throws Exception {
+        var engine = new RgbPackedSkyChannelEngine(allocateWorld(), WorldHeightContext.contiguous(0, 1),
+            new HashSet<>());
+        engine.setupEncodeOffset(7, 8, 7);
+        int litY = 1;
+        for (int cz = -2; cz <= 2; cz++)
+            for (int cx = -2; cx <= 2; cx++) {
+                engine.setChunkInCache(cx, cz, new Chunk(null, cx, cz));
+                // As in setupCaches, only the 3x3 holds light. One section of the row at litY is lit.
+                if (Math.max(Math.abs(cx), Math.abs(cz)) <= 1)
+                    for (int cy = engine.minLightSection; cy <= engine.maxLightSection; cy++)
+                        for (int c = 0; c < 3; c++)
+                            engine.rgb.replacePlane(c, cx + 5 * cz + 25 * cy + engine.chunkSectionIndexOffset,
+                                cx == 1 && cz == 0 && cy == litY ? new SWMRNibbleArray()
+                                    : new SWMRNibbleArray(null, true));
+            }
+        engine.beforePropagation(20, litY << 4 | 8, 8);
+        for (int cz = -2; cz <= 2; cz++)
+            for (int cx = -2; cx <= 2; cx++)
+                for (int cy = engine.minLightSection; cy <= engine.maxLightSection; cy++) {
+                    int idx = cx + 5 * cz + 25 * cy + engine.chunkSectionIndexOffset;
+                    if (Math.max(Math.abs(cx), Math.abs(cz)) == 2 && (engine.rgb.plane(0, idx) != null
+                        || engine.rgb.plane(1, idx) != null || engine.rgb.plane(2, idx) != null))
+                        throw new AssertionError("Packed sky null check initialised halo section " + cx + ","
+                            + cy + "," + cz);
+                }
+        for (int cz = -1; cz <= 1; cz++)
+            for (int cx = -1; cx <= 1; cx++)
+                if (!engine.rgb.present(cx + 5 * cz + 25 * litY + engine.chunkSectionIndexOffset))
+                    throw new AssertionError("Packed sky null check left section " + cx + "," + litY + "," + cz
+                        + " of the task's 3x3 uninitialised");
+    }
+
+    private static World allocateWorld() throws Exception {
+        var u = Class.forName("sun.misc.Unsafe");
+        var field = u.getDeclaredField("theUnsafe");
+        field.setAccessible(true);
+        return (World) u.getMethod("allocateInstance", Class.class).invoke(field.get(null), WorldServer.class);
+    }
+
     private static void change(PulsarEngine engine, int y) {
         engine.processBlockPositionChanges(null, 0, 0,
             new it.unimi.dsi.fastutil.ints.IntOpenHashSet(new int[]{y << 8 | 8 << 4 | 8}));
@@ -200,10 +243,7 @@ public final class ReferenceLightProbe {
             scalar = kind == 0 || kind == 5;
             packed = kind == 1 || kind == 6;
             var h = WorldHeightContext.contiguous(section, section);
-            var u = Class.forName("sun.misc.Unsafe");
-            var field = u.getDeclaredField("theUnsafe");
-            field.setAccessible(true);
-            World w = (World) u.getMethod("allocateInstance", Class.class).invoke(field.get(null), WorldServer.class);
+            World w = allocateWorld();
             engine = switch (kind) {
                 case 0 -> new ScalarBlockEngine(w, h);
                 case 1 -> new RgbPackedBlockChannelEngine(w, h, new HashSet<>());

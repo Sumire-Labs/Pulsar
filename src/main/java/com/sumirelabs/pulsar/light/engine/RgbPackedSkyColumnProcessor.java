@@ -63,6 +63,7 @@ final class RgbPackedSkyColumnProcessor {
         }
         if (!needs)
             return;
+        engine.assertWriteChunk(cx, cz);
         engine.rgb.discardPacked(idx);
         int highest = engine.minSection - 1;
         boolean[] empty = engine.getEmptinessMap(cx, cz);

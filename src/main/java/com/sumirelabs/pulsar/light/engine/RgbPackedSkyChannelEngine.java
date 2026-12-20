@@ -38,9 +38,12 @@ final class RgbPackedSkyChannelEngine extends PackedRgbChannelEngine {
     protected void prepareBatchedEdgeChecks(int cx, int cz) {
         columns.prepareEdges(cx, cz);
     }
+    // Null sections are checked across the task's 3x3, as the scalar sky engine checks them. The check runs
+    // once per section y, so it must not depend on which cell reaches that y first. Centred on a cell in a
+    // neighbouring chunk, it would initialise sections in the read-only halo.
     @Override
     protected void beforePropagation(int x, int y, int z) {
-        columns.checkNull(x >> 4, y >> 4, z >> 4, true);
+        columns.checkNull(2 - chunkOffsetX, y >> 4, 2 - chunkOffsetZ, true);
     }
     @Override
     protected void processBlockPositionChanges(Chunk chunk, int cx, int cz, IntSet positions) {
