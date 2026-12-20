@@ -21,6 +21,12 @@ public interface IProxy {
     default boolean authoritativeClientLight(World world) {
         return false;
     }
+    /** Whether a client world created now computes its own colors because its server sends none. */
+    default boolean clientComputesColors() {
+        return false;
+    }
+    /** A client computed a color snapshot of this chunk itself. */
+    default void computedRgb(net.minecraft.world.chunk.Chunk chunk, boolean sky) {}
 
     default void preInit(FMLPreInitializationEvent event) {}
 

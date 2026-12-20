@@ -67,6 +67,8 @@ public final class WorldLightManager {
     private final ContextualLightManager contextualLight;
     private final DeferredLightChecks<Chunk> deferredLightChecks = new DeferredLightChecks<>();
     private volatile com.sumirelabs.pulsar.rgb.RgbContextualLightManager rgbContextualLight;
+    // A client of a server that sends no colors computes them itself; brightness stays the server's.
+    private final boolean clientColors;
 
     private final SnapshotChunkMap loadedChunkMap = new SnapshotChunkMap();
     // Only accessed by server-thread packet/update callbacks, never by workers.
@@ -121,6 +123,8 @@ public final class WorldLightManager {
         this.world = world;
         this.heightContext = WorldUtil.getHeightContext(world);
         this.contextualLight = new ContextualLightManager(world, this.heightContext);
+        this.clientColors = world.isRemote && com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled()
+            && Pulsar.proxy.clientComputesColors();
         this.rgbContextualLight = !world.isRemote && com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled()
             && com.sumirelabs.pulsar.api.RgbStateProperties.hasDynamicStates()
                 ? new com.sumirelabs.pulsar.rgb.RgbContextualLightManager(world, this.heightContext)
@@ -149,7 +153,7 @@ public final class WorldLightManager {
         this.skyWorker = hasSkyLight
             ? new LightEngineWorker(
                 this.skyQueue,
-                () -> !world.isRemote && com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled()
+                () -> this.rgbEngines()
                     ? new com.sumirelabs.pulsar.light.engine.RgbSkyEngine(world, this.heightContext)
                     : new ScalarSkyEngine(world, this.heightContext),
                 (task, engine) -> this.processWithGate(task, engine, true),
@@ -159,7 +163,7 @@ public final class WorldLightManager {
         this.blockWorker = hasBlockLight
             ? new LightEngineWorker(
                 this.blockQueue,
-                () -> !world.isRemote && com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled()
+                () -> this.rgbEngines()
                     ? new com.sumirelabs.pulsar.light.engine.RgbBlockEngine(world, this.heightContext)
                     : new ScalarBlockEngine(world, this.heightContext),
                 (task, engine) -> this.processWithGate(task, engine, false),
@@ -360,9 +364,19 @@ public final class WorldLightManager {
             queue.queueRestoredChunk(cx, cz, chunk, emptySections, sky);
     }
 
+    /** Servers color through RGB engines; a client only when its server sends no colors. */
+    private boolean rgbEngines() {
+        return this.world.isRemote ? this.clientColors : com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled();
+    }
+
+    /** Whether this client world computes its colors itself because its server sends none. */
+    public boolean computesClientColors() {
+        return this.clientColors;
+    }
+
     public boolean usesAuthoritativeClientLight(final boolean sky) {
         return this.world.isRemote && (Pulsar.proxy.authoritativeClientLight(this.world)
-            || com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled()
+            || !this.clientColors && com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled()
                 && (sky
                     ? com.sumirelabs.pulsar.rgb.RgbClient.skyActive()
                     : com.sumirelabs.pulsar.rgb.RgbClient.active()));
@@ -752,7 +766,8 @@ public final class WorldLightManager {
     }
 
     private void processWithGate(final ChunkTasks task, final PulsarEngine engine, final boolean sky) {
-        // Thin clients run scalar work only, or accept authoritative snapshots.
+        // Thin clients run scalar work (colors too when their server sends none),
+        // or accept authoritative snapshots.
         // Do not stall the render thread behind a server palette transaction.
         boolean paletteGuard = !this.world.isRemote && com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled();
         if (paletteGuard)

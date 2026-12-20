@@ -48,7 +48,8 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
     private boolean hasFilters(int x, int z) {
         Chunk chunk = ((ExtendedWorld) world).pulsar$getAnyChunkImmediately(x, z);
         if (chunk == null)
-            return true;
+            // A client holds no light for an absent chunk; its own task colors the region when it arrives.
+            return !world.isRemote;
         for (var section : chunk.getBlockStorageArray())
             if (section != null) {
                 Object data = section.getData();
@@ -89,7 +90,12 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
         try {
             final PulsarEngine engine = colors;
             if (task.loadInitChunk != null && task.initialLightChunk == null) {
-                engine.loadInChunk(task.loadInitChunk, task.loadInitEmptySections);
+                if (world.isRemote)
+                    // A received chunk carries scalar light only. Derive its colors from its blocks, then
+                    // settle both sides of its edges against the neighbors received before it.
+                    engine.light(task.loadInitChunk, getEmptySectionsForChunk(task.loadInitChunk), true);
+                else
+                    engine.loadInChunk(task.loadInitChunk, task.loadInitEmptySections);
                 check(engine);
             }
             if (task.initialLightChunk != null) {
@@ -143,7 +149,11 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
             colors.finishRgbTask();
     }
     public boolean requiresScalarLighting() {
-        return !RgbSettings.projectsGameplayLight() || white;
+        return !projected() || white;
+    }
+    /** A client coloring for a server without Pulsar keeps that server's light as the brightness. */
+    private boolean projected() {
+        return !world.isRemote && RgbSettings.projectsGameplayLight();
     }
     public void publishColors() {
         try {
@@ -168,6 +178,7 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
         touched.add(chunk);
     }
     private void publish() {
+        boolean projected = projected();
         for (Chunk chunk : touched)
             synchronized (chunk) {
                 if (white && !RgbSkyWhiteRegion.contains(whiteX, whiteZ, chunk.x, chunk.z))
@@ -193,16 +204,21 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
                             ((com.sumirelabs.pulsar.light.PulsarChunk) chunk).pulsar$getSkyEmptinessMap());
                         rgb.pulsar$setRgbSkyStorage(storage);
                     }
-                    next = RgbSettings.projectsGameplayLight()
+                    next = projected
                         ? storage.maximumSnapshot(revision, true, previous)
                         : storage.skySnapshot(heightContext, revision, canonical, previous);
-                    if (RgbSettings.projectsGameplayLight())
+                    if (projected)
                         RgbCanonicalLight.install(chunk, next, true, storage.empty[0], heightContext);
                 }
                 if (previous == null || !previous.sameLightData(next)) {
-                    ((com.sumirelabs.pulsar.light.PulsarChunk) chunk).pulsar$markLightDirty();
+                    // A client's own colors are neither saved nor sent.
+                    if (!world.isRemote)
+                        ((com.sumirelabs.pulsar.light.PulsarChunk) chunk).pulsar$markLightDirty();
                     rgb.pulsar$setRgbSkySnapshot(next);
-                    RgbNetwork.changed(chunk, previous == null || !previous.sameCanonical(next));
+                    if (world.isRemote)
+                        com.sumirelabs.pulsar.Pulsar.proxy.computedRgb(chunk, true);
+                    else
+                        RgbNetwork.changed(chunk, previous == null || !previous.sameCanonical(next));
                 }
             }
     }

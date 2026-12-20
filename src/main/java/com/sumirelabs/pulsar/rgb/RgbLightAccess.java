@@ -23,7 +23,11 @@ public final class RgbLightAccess {
     private static int packedSource(World world, IBlockState state, int x, int y, int z, BlockPos.MutableBlockPos pos) {
         int scalar = LightInfo.emission(LightInfo.resolveContextual(LightInfo.of(state), state, world, pos, x, y, z));
         int properties = RgbContextualLightManager.properties(world, state, x, y, z);
-        return PackedRgbLight.fromCompact(effectiveEmission(properties, scalar, RgbSettings.projectsGameplayLight()));
+        return PackedRgbLight.fromCompact(effectiveEmission(properties, scalar, projected(world)));
+    }
+    /** A client coloring for a server without Pulsar keeps that server's light as the brightness. */
+    private static boolean projected(World world) {
+        return !world.isRemote && RgbSettings.projectsGameplayLight();
     }
     public static int packedAbsorption(World world, IBlockState block, IBlockState fluid, int x, int y, int z,
         int scalar) {
@@ -55,7 +59,7 @@ public final class RgbLightAccess {
         int info = LightInfo.resolveContextual(LightInfo.of(state), state, world, pos, x, y, z);
         int scalar = LightInfo.emission(info);
         int properties = RgbContextualLightManager.properties(world, state, x, y, z);
-        return RgbLight.channel(effectiveEmission(properties, scalar, RgbSettings.projectsGameplayLight()), channel);
+        return RgbLight.channel(effectiveEmission(properties, scalar, projected(world)), channel);
     }
     public static int effectiveEmission(int properties, int scalar, boolean projected) {
         int color = RgbStateProperties.color(properties);
