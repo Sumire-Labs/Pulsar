@@ -59,6 +59,21 @@ public final class RgbStorage {
             }
         return snapshot;
     }
+    /** Sky sections where every channel is NULL, so each extrudes from above; null when there are none. */
+    public boolean[] lazySkySections() {
+        boolean[] lazy = null;
+        for (int s = 0; s < channels[0].length; s++) {
+            boolean all = true;
+            for (int c = 0; c < 3 && all; c++)
+                all = channels[c][s] == null || channels[c][s].isNullNibbleVisible();
+            if (all) {
+                if (lazy == null)
+                    lazy = new boolean[channels[0].length];
+                lazy[s] = true;
+            }
+        }
+        return lazy;
+    }
     private static byte[] immutableVisible(SWMRNibbleArray nibble) {
         if (nibble == null)
             return null;
