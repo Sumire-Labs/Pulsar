@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Depths Update 0.1.13 and later: light below Y=0 and above Y=255 again. These versions moved the height engine to Caves & Cliffs API, which Pulsar now reads, bundled or as its own mod and in either section order.
+- Depths Update and Caves & Cliffs API no longer override Pulsar's light reads and sky updates in taller worlds, which left light in empty sections dark and ran vanilla relighting.
 
 ## [0.8.0-beta] - 2026-12-21
 

@@ -8,10 +8,9 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.sumirelabs.pulsar.light.ChunkLightHelper;
 import com.sumirelabs.pulsar.light.PulsarChunk;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
@@ -30,9 +29,10 @@ import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 /**
  * Keeps Pulsar and vanilla nibble storage aligned when setBlockState creates a
- * previously absent chunk section.
+ * previously absent chunk section. The priority keeps the wrapper outside
+ * other mods' replacements of setBlockState.
  */
-@Mixin(Chunk.class)
+@Mixin(value = Chunk.class, priority = 1500)
 public abstract class MixinChunkSectionChanges {
 
     @Shadow
@@ -41,7 +41,6 @@ public abstract class MixinChunkSectionChanges {
     @Final public int z;
     @Shadow
     @Final private World world;
-    @Unique private boolean pulsar$sectionWasEmpty;
     @Unique private WorldHeightContext pulsar$sectionHeightContext;
 
     @Shadow
@@ -55,23 +54,27 @@ public abstract class MixinChunkSectionChanges {
         return this.pulsar$sectionHeightContext;
     }
 
-    @Inject(method = "setBlockState", at = @At("HEAD"), require = 0)
-    private void pulsar$preSetBlockState(final BlockPos pos, final IBlockState state,
-        final CallbackInfoReturnable<IBlockState> cir) {
+    /**
+     * Wraps the whole method, so the bookkeeping also follows a height mod
+     * that replaces setBlockState for extended worlds (Caves &amp; Cliffs API
+     * cancels it at its head there).
+     */
+    @WrapMethod(method = "setBlockState", require = 0)
+    private IBlockState pulsar$setBlockState(final BlockPos pos, final IBlockState state,
+        final Operation<IBlockState> original) {
         final ExtendedBlockStorage[] storage = this.getBlockStorageArray();
-        final int sectionY = pos.getY() >> 4;
-        final int storageIndex = this.pulsar$getSectionHeightContext().getStorageIndex(sectionY);
-        this.pulsar$sectionWasEmpty = storageIndex >= 0 && storageIndex < storage.length
+        final int storageIndex = this.pulsar$getSectionHeightContext().getStorageIndex(pos.getY() >> 4);
+        final boolean sectionWasEmpty = storageIndex >= 0 && storageIndex < storage.length
             && storage[storageIndex] == Chunk.NULL_BLOCK_STORAGE;
+        final IBlockState previousState = original.call(pos, state);
+        if (previousState != null)
+            this.pulsar$afterSetBlockState(pos, state, previousState, sectionWasEmpty);
+        return previousState;
     }
 
-    @Inject(method = "setBlockState", at = @At("RETURN"), require = 0)
-    private void pulsar$postSetBlockState(final BlockPos pos, final IBlockState state,
-        final CallbackInfoReturnable<IBlockState> cir) {
-        final IBlockState previousState = cir.getReturnValue();
-        if (previousState == null)
-            return;
-
+    @Unique
+    private void pulsar$afterSetBlockState(final BlockPos pos, final IBlockState state,
+        final IBlockState previousState, final boolean sectionWasEmpty) {
         final WorldLightManager manager = ((PulsarWorld) this.world).pulsar$getLightManager();
         // checkLight may be skipped when static opacity/emission is unchanged.
         // Still invalidate position-dependent values, after the state was set.
@@ -80,7 +83,7 @@ public abstract class MixinChunkSectionChanges {
                 pos.getX(), pos.getY(), pos.getZ());
         }
 
-        if (this.pulsar$sectionWasEmpty) {
+        if (sectionWasEmpty) {
             final WorldHeightContext heightContext = this.pulsar$getSectionHeightContext();
             final int sectionY = pos.getY() >> 4;
             final int storageIndex = heightContext.getStorageIndex(sectionY);
@@ -89,7 +92,6 @@ public abstract class MixinChunkSectionChanges {
                 ? storage[storageIndex]
                 : Chunk.NULL_BLOCK_STORAGE;
             if (section != Chunk.NULL_BLOCK_STORAGE) {
-                this.pulsar$sectionWasEmpty = false;
                 final PulsarChunk pulsarChunk = (PulsarChunk) (Object) this;
                 ChunkLightHelper.fillVanillaFromEngine(
                     heightContext, pulsarChunk.pulsar$getSkyNibbles(), pulsarChunk.pulsar$getBlockNibbles(),
