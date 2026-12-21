@@ -77,58 +77,86 @@ As of 0.7.7-beta, Pulsar includes presets for the following mods:
 - Aether: Lost Content
 - Applied Energistics 2
 - Ars Magica 2: Rekindled
+- Astral Sorcery
 - BetterNether
 - BiblioCraft
 - Biomes O' Plenty
+- Blood Magic
 - Botania
 - BuildCraft
 - Charm
 - Chisel
 - Coloured Sea Lanterns
+- Construct's Armory / Antique Armory
+- Cyclic
+- Dark Utilities
 - Deep Mob Learning
 - Embers / Embers Construct
 - End Reborn
 - Ender IO
 - Exotic Birds
 - Extra Utilities 2
+- ExtraBotany
 - Forestry
 - Future MC
 - Galacticraft
 - GregTech CE Unofficial (GTCEu)
+- Hyxcate
 - Ice and Fire
 - Immersive Engineering
+- IndustrialCraft 2
 - Inspirations
 - Integrated Dynamics
 - Journey Into The Light
+- KAMI: Reborn
+- Lazy AE2
+- LegendGear Returns
 - Mekanism / Mekanism Generators
 - MIA
+- More Mystcraft
+- More Planets
+- Mystcraft
 - Natura / Natura Legacy
+- Natural Pledge
 - NetherEx
+- New Crimson Revelations
 - NuclearCraft
+- Oceanic Expanse
+- OpenBlocks
 - OpenComputers
 - Pam's HarvestCraft
+- Planar Artifice
 - ProjectRed
 - Quark
 - Railcraft
 - Random Things
 - Rustic
+- Sakura
 - Simply Light
 - TAIGA
 - Techguns
 - Thaumcraft
 - Thaumic Additions
 - Thaumic Augmentation
+- Thaumic Fracture
+- Thaumic Tinkerer
+- Thaumic Wonders
 - The Aether (Aether Legacy)
 - The Aurorian
 - Thermal Expansion
 - Thermal Foundation
 - Tinker I/O
 - Tinkers' Construct
+- TofuCraft
+- TorchMaster
 - Twilight Forest
 - Unseen's Dungeon Additions (BOMD/DA)
 - Unseen's Nether Backport
+- Valkyrien Skies
 - Wild Caves 4
 - Xtones
+
+Luminous Forge fluids without a preset take their fluid's tint, such as Tinkers' Construct molten metals.
 
 ## Benchmarks
 

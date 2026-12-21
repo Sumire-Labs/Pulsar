@@ -83,7 +83,7 @@ class ModLightColorsTest {
     }
     enum AlloyType implements IStringSerializable {
 
-        LUMIUM, STEEL;
+        LUMIUM, SIGNALUM, ENDERIUM, MITHRIL, STEEL;
         public String getName() {
             return name().toLowerCase(Locale.ROOT);
         }
@@ -105,7 +105,7 @@ class ModLightColorsTest {
         Map<String, Integer> expected = Map.ofEntries(
             Map.entry("thermalfoundation:fluid_glowstone", 0xFC7), Map.entry("thermalexpansion:cell", 0x800),
             Map.entry("buildcraftcore:marker_volume", 0x037), Map.entry("buildcraftcore:marker_path", 0x070),
-            Map.entry("railcraft:lantern", 0xDA8), Map.entry("forestry:beehives", 0x431),
+            Map.entry("forestry:beehives", 0x431),
             Map.entry("bibliocraft:lanterngold", 0xFED), Map.entry("bibliocraft:lanterniron", 0xFED),
             Map.entry("bibliocraft:lampgold", 0xFFF), Map.entry("bibliocraft:lampiron", 0xFFF),
             Map.entry("bibliocraft:desk", 0x775),
@@ -133,13 +133,18 @@ class ModLightColorsTest {
         });
     }
     @Test
-    void lumiumSelectsNamedAlloyWithoutColoringOtherMetalsOrGuessingMetadata() {
-        Alloy alloy = new Alloy();
+    void glowingThermalMetalsSelectNamedTypesWithoutColoringOtherMetalsOrGuessingMetadata() {
+        for (String id : new String[]{"thermalfoundation:storage_alloy", "thermalfoundation:glass_alloy",
+            "thermalfoundation:storage"}) {
+            Alloy alloy = new Alloy();
+            Map<IBlockState, Integer> output = new IdentityHashMap<>();
+            ModLightColors.registerDefaults(key -> key.equals(new ResourceLocation(id)) ? alloy : null, output::put);
+            assertEquals(Map.of(alloy.getDefaultState().withProperty(ALLOY, AlloyType.LUMIUM), 0xFF0,
+                alloy.getDefaultState().withProperty(ALLOY, AlloyType.SIGNALUM), 0xF73,
+                alloy.getDefaultState().withProperty(ALLOY, AlloyType.ENDERIUM), 0x5FF,
+                alloy.getDefaultState().withProperty(ALLOY, AlloyType.MITHRIL), 0x8DF), output, id);
+        }
         Map<IBlockState, Integer> output = new IdentityHashMap<>();
-        ModLightColors.registerDefaults(
-            id -> id.equals(new ResourceLocation("thermalfoundation:storage_alloy")) ? alloy : null, output::put);
-        assertEquals(Map.of(alloy.getDefaultState().withProperty(ALLOY, AlloyType.LUMIUM), 0xFF0), output);
-        output.clear();
         ModLightColors.registerDefaults(
             id -> id.equals(new ResourceLocation("thermalfoundation:storage_alloy")) ? new Plain() : null, output::put);
         assertTrue(output.isEmpty());

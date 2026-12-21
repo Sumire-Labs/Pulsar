@@ -25,13 +25,32 @@ public final class ModLightColors {
 
     private ModLightColors() {}
 
+    /** Thaumcraft's crystal aspects, which its addons reuse for per-aspect blocks. */
+    static final String[] ASPECTS = {"aer", "ignis", "aqua", "terra", "ordo", "perditio", "vitium"};
+
+    /** SuperNova's crystal hues; vitium, missing there, follows its aspect color 0x800080. */
+    static int aspectHue(String aspect) {
+        return switch (aspect) {
+            case "aer" -> 0x770;
+            case "ignis" -> 0x700;
+            case "aqua" -> 0x007;
+            case "terra" -> 0x070;
+            case "ordo" -> 0x777;
+            case "perditio" -> 0x444;
+            case "vitium" -> 0x707;
+            default -> throw new IllegalArgumentException(aspect);
+        };
+    }
+
     public static void registerDefaults(BiConsumer<IBlockState, Integer> register) {
         registerDefaults(id -> Block.REGISTRY.containsKey(id) ? Block.REGISTRY.getObject(id) : null, register);
+        FluidLightColors.registerDefaults(Block.REGISTRY, register);
     }
 
     static void registerDefaults(Function<ResourceLocation, Block> lookup, BiConsumer<IBlockState, Integer> register) {
         AdditionalModLightColors.registerDefaults(lookup, register);
         IndustrialLightColors.registerDefaults(lookup, register);
+        ExpandedModLightColors.registerDefaults(lookup, register);
         registerAdditionalDefaults(lookup, register);
         registerLegacyPorts(lookup, register);
         registerSupplementalDefaults(lookup, register);
@@ -67,6 +86,8 @@ public final class ModLightColors {
             return null;
         });
         register(lookup, register, "blazeBlock", state -> 0xFF0);
+        // The petal apothecary emits only while it holds lava.
+        register(lookup, register, "altar", state -> 0xFCA);
         register(lookup, register, "pylon", state -> {
             for (var entry : state.getProperties().entrySet()) {
                 if (entry.getKey().getName().equals("variant")
@@ -86,6 +107,30 @@ public final class ModLightColors {
         register(lookup, register, "twilightforest:cinder_furnace_lit", state -> 0xDCA);
         register(lookup, register, "twilightforest:trollber", state -> 0xFEC);
         register(lookup, register, "twilightforest:huge_mushgloom", state -> 0x420);
+        // The small plants share their large forms' hues; other plant variants do not emit.
+        register(lookup, register, "twilightforest:twilight_plant",
+            state -> switch (String.valueOf(namedProperty(state, "variant"))) {
+                case "mushgloom" -> 0x420;
+                case "torchberry" -> 0xFEC;
+                default -> null;
+            });
+        register(lookup, register, "twilightforest:fire_jet",
+            state -> switch (String.valueOf(namedProperty(state, "variant"))) {
+                case "jet_flame", "encased_jet_flame" -> 0xFCA;
+                default -> null;
+            });
+        // Each core's glowing heart; the sorting core's is plain white.
+        register(lookup, register, "twilightforest:magic_log_core",
+            state -> switch (String.valueOf(namedProperty(state, "variant"))) {
+                case "time" -> 0xFFC;
+                case "trans" -> 0x8FF;
+                case "mine" -> 0xEFB;
+                default -> null;
+            });
+        // These fluids draw textures generated from the metal blocks, untinted.
+        register(lookup, register, "twilightforest:molten_fierymetal", state -> 0xF83);
+        register(lookup, register, "twilightforest:fiery_essence", state -> 0xF83);
+        register(lookup, register, "twilightforest:molten_knightmetal", state -> 0xEFC);
         register(lookup, register, "twilightforest:force_field", state -> {
             EnumDyeColor dye = dye(state);
             if (dye == null)
@@ -99,11 +144,9 @@ public final class ModLightColors {
                 default -> null;
             };
         });
-        String[] crystals = {"aer", "ignis", "aqua", "terra", "ordo", "perditio"};
-        int[] crystalHues = {0x770, 0x700, 0x007, 0x070, 0x777, 0x444};
-        for (int i = 0; i < crystals.length; i++) {
-            int hue = crystalHues[i];
-            register(lookup, register, "thaumcraft:crystal_" + crystals[i], state -> hue);
+        for (String aspect : ASPECTS) {
+            int hue = aspectHue(aspect);
+            register(lookup, register, "thaumcraft:crystal_" + aspect, state -> hue);
         }
         int[] candleHues = {0xEEE, 0xE84, 0xB5C, 0x68C, 0xDC2, 0x4C3, 0xD89, 0x444,
             0x999, 0x279, 0x73B, 0x239, 0x532, 0x352, 0xB33, 0x222};
@@ -126,6 +169,10 @@ public final class ModLightColors {
         register(lookup, register, "futuremc:lantern", state -> 0xFC5);
         register(lookup, register, "futuremc:campfire", state -> 0xFCA);
         register(lookup, register, "futuremc:soul_fire_lantern", state -> 0x9EF);
+        register(lookup, register, "futuremc:soul_fire_torch", state -> 0x9EF);
+        // Only the lit states emit.
+        register(lookup, register, "futuremc:smoker", state -> 0xDCA);
+        register(lookup, register, "futuremc:blast_furnace", state -> 0xDCA);
         register(lookup, register, "tconstruct:stone_torch", state -> 0xDA8);
         register(lookup, register, "biomesoplenty:crystal", state -> 0x0BF);
         // In 1.12 glowshroom moved from flowers2 metadata to mushroom[variant=glowshroom].
@@ -170,12 +217,8 @@ public final class ModLightColors {
         BiConsumer<IBlockState, Integer> register) {
         register(lookup, register, "thermalfoundation:fluid_glowstone", state -> 0xFC7);
         register(lookup, register, "thermalexpansion:cell", state -> 0x800);
-        register(lookup, register, "thermalfoundation:storage_alloy",
-            state -> "lumium".equals(namedProperty(state, "type")) ? 0xFF0 : null);
         register(lookup, register, "buildcraftcore:marker_volume", state -> 0x037);
         register(lookup, register, "buildcraftcore:marker_path", state -> 0x070);
-        // Railcraft 1.12 merges stone/metal lanterns into material variants.
-        register(lookup, register, "railcraft:lantern", state -> 0xDA8);
         register(lookup, register, "forestry:beehives", state -> 0x431);
         for (String name : new String[]{"lanterngold", "lanterniron"})
             register(lookup, register, "bibliocraft:" + name, state -> 0xFED);
@@ -214,8 +257,9 @@ public final class ModLightColors {
         registerHue(lookup, register, 0xFC5, "embers:block_lantern", "embers:archaic_light",
             "exoticbirds:lit_egg_incubator", "quark:blaze_lantern");
         registerHue(lookup, register, 0x2AF, "quark:glowcelium", "quark:glowshroom", "quark:glowshroom_block",
-            "netherex:rime_ore", "netherex:rime_block", "netherex:blue_fire",
-            "taiga:dilithium_ore", "taiga:dilithium_block");
+            "netherex:rime_ore", "netherex:rime_block", "netherex:blue_fire");
+        // TAIGA's dilithium textures are a dull grey teal, not blue.
+        registerHue(lookup, register, 0xBDD, "taiga:dilithium_ore", "taiga:dilithium_block");
         registerHue(lookup, register, 0x3CC, "deepmoblearning:infused_ingot_block",
             "deepmoblearning:simulation_chamber", "deepmoblearning:trial_keystone");
         registerHue(lookup, register, 0xF83, "deepmoblearning:extraction_chamber");
@@ -254,7 +298,7 @@ public final class ModLightColors {
             register(lookup, register, name, state -> hue);
     }
 
-    private static Integer namedDyeColor(IBlockState state, String property, String prefix) {
+    static Integer namedDyeColor(IBlockState state, String property, String prefix) {
         String value = namedProperty(state, property);
         if (value == null || !value.startsWith(prefix))
             return null;

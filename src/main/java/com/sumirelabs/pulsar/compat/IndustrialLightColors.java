@@ -48,8 +48,11 @@ final class IndustrialLightColors {
                 default -> null;
             });
         hue(lookup, output, 0xFED, "enderio:block_electric_light", "enderio:block_light_node");
-        hue(lookup, output, 0x9DF, "enderio:block_cold_fire");
-        hue(lookup, output, 0xFD3, "enderio:block_painted_glowstone", "enderio:block_painted_glowstone_solid");
+        // Cold fire reuses the vanilla fire model, so it takes the vanilla fire hue.
+        hue(lookup, output, 0xEC0, "enderio:block_cold_fire");
+        // Glowstone Nano-Particles; block_holy_fog is the older name.
+        hue(lookup, output, 0xFD3, "enderio:block_painted_glowstone", "enderio:block_painted_glowstone_solid",
+            "enderio:block_holier_fog", "enderio:block_holy_fog");
         hue(lookup, output, 0xFE8, "enderio:block_fluid_liquid_sunshine");
         for (String id : new String[]{"block_enlightened_fused_quartz",
             "block_enlightened_fused_glass",
@@ -76,6 +79,36 @@ final class IndustrialLightColors {
             });
         hue(lookup, output, 0xDA8, "actuallyadditions:block_tiny_torch");
         hue(lookup, output, 0xDCA, "actuallyadditions:block_furnace_double");
+
+        // NuclearCraft: glowing mushrooms, and the redstone and glowstone heat sinks and coolers.
+        hue(lookup, output, 0xFC3, "nuclearcraft:glowing_mushroom", "nuclearcraft:glowing_mushroom_block");
+        for (String id : new String[]{"nuclearcraft:solid_fission_sink", "nuclearcraft:salt_fission_heater",
+            "nuclearcraft:fission_heater_port", "nuclearcraft:cooler"})
+            ModLightColors.register(lookup, output, id,
+                state -> switch (String.valueOf(ModLightColors.namedProperty(state, "type"))) {
+                    case "redstone" -> 0x611;
+                    case "glowstone" -> 0xFD3;
+                    default -> null;
+                });
+        // Advanced Rocketry: the mining laser's light, alien trees and enriched lava.
+        hue(lookup, output, 0xF44, "advancedrocketry:lightsource");
+        hue(lookup, output, 0x5BC, "advancedrocketry:alienleaves");
+        hue(lookup, output, 0x78C, "advancedrocketry:planks");
+        hue(lookup, output, 0xF83, "advancedrocketry:enrichedlavafluid");
+        // IE's electric lantern shares its plain lantern's hue.
+        ModLightColors.register(lookup, output, "immersiveengineering:metal_device1",
+            state -> "electric_lantern".equals(ModLightColors.namedProperty(state, "type")) ? 0xDA8 : null);
+        // Ovens and fireboxes emit only while their tile entities burn.
+        ModLightColors.register(lookup, output, "immersiveengineering:stone_device",
+            state -> switch (String.valueOf(ModLightColors.namedProperty(state, "type"))) {
+                case "coke_oven", "blast_furnace", "blast_furnace_advanced", "alloy_smelter" -> 0xDCA;
+                default -> null;
+            });
+        hue(lookup, output, 0xDCA, "railcraft:coke_oven", "railcraft:coke_oven_red", "railcraft:blast_furnace",
+            "railcraft:steam_oven", "railcraft:boiler_firebox_solid", "railcraft:boiler_firebox_fluid");
+        hue(lookup, output, 0xF61, "railcraft:ritual");
+        ModLightColors.register(lookup, output, "railcraft:ore_magic",
+            state -> "firestone".equals(ModLightColors.namedProperty(state, "variant")) ? 0xF61 : null);
     }
 
     private static Integer dyeHue(IBlockState state) {
