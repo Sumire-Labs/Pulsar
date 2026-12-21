@@ -253,14 +253,133 @@ class AdditionalModLightColorsTest {
         assertTrue(colors(Map.of("wildcaves4:cap", new CustomSource())).isEmpty());
     }
     @Test
-    void crystalPanesHaveSeparateRegistryIdsWithoutAColorProperty() {
-        String[] names = {"white", "red", "orange", "yellow", "green", "blue", "indigo", "violet", "black"};
-        int[] expected = {0xFFF, 0xF00, 0xF80, 0xFF0, 0x0F0, 0x0FF, 0x00F, 0xF0F, 0xFFF};
-        for (int i = 0; i < names.length; i++) {
-            Block pane = new Plain().setLightLevel(11F / 15F);
-            assertEquals(expected[i],
-                colors(Map.of("quark:crystal_" + names[i] + "_pane", pane)).get(pane.getDefaultState()));
+    void idsThatNoReleaseRegistersGetNoPreset() {
+        // Quark's panes are one crystal_pane block; Railcraft 1.12 and TAIGA never shipped the rest.
+        for (String name : new String[]{"white", "red", "orange", "yellow", "green", "blue", "indigo", "violet",
+            "black"})
+            assertTrue(colors(Map.of("quark:crystal_" + name + "_pane", new Plain().setLightLevel(1))).isEmpty());
+        assertTrue(colors(Map.of("railcraft:lantern", new Plain().setLightLevel(1),
+            "taiga:seismodium_block", new Plain().setLightLevel(1),
+            "taiga:bysmuid_block", new Plain().setLightLevel(1))).isEmpty());
+    }
+    @Test
+    void huesFollowTheBlocksTextures() {
+        Map<String, Integer> expected = Map.ofEntries(Map.entry("journey:ancient_stone_runic_0", 0xFD3),
+            Map.entry("journey:euca_runic_lamp", 0xFD3), Map.entry("journey:ancient_obelisk", 0xFD3),
+            Map.entry("journey:obelisk", 0xF64), Map.entry("journey:cloudialeaves", 0xB5F),
+            Map.entry("journey:cloudiabrick", 0xFFF), Map.entry("theaurorian:crystal", 0xFDF),
+            Map.entry("theaurorian:mushroomcrystal", 0xDAF), Map.entry("theaurorian:moontorch", 0xFEB),
+            Map.entry("theaurorian:moontemplelamp", 0x8DF), Map.entry("theaurorian:runestonelamp", 0x2AF),
+            Map.entry("theaurorian:darkstonelamp", 0x1BF), Map.entry("taiga:dilithium_ore", 0xBDD),
+            Map.entry("mia:redstone_lantern", 0xFCA), Map.entry("enderio:block_cold_fire", 0xEC0),
+            Map.entry("da:farum_lantern", 0xFE8), Map.entry("thaumcraft:crystal_vitium", 0x707),
+            Map.entry("taiga:tiberium_ore", 0x9F4), Map.entry("nuclearcraft:glowing_mushroom", 0xFC3));
+        expected.forEach((id, hue) -> {
+            Block block = new Plain().setLightLevel(1);
+            assertEquals(hue, colors(Map.of(id, block)).get(block.getDefaultState()), id);
+        });
+    }
+    @Test
+    void dungeonTrapsShareTheDungeonStonesTheyDisguiseAs() {
+        Block trap = new DungeonStone();
+        var registered = colors(Map.of("aether_legacy:dungeon_trap", trap));
+        assertEquals(3, registered.size());
+        assertEquals(0xFC7, registered.get(trap.getDefaultState().withProperty(STONE, Stone.SENTRY_STONE)));
+        assertEquals(0xFA6, registered.get(trap.getDefaultState().withProperty(STONE, Stone.LIGHT_HELLFIRE_STONE)));
+    }
+
+    enum GapType implements IStringSerializable {
+
+        GLOWFLOWER, BURNING_BLOSSOM, ENDERLOTUS, GLOWSHROOM, NETHER, MYSTIC, GLOWING, REDSTONE, GLOWSTONE, IRON,
+        COKE_OVEN, ELECTRIC_LANTERN, FIRESTONE, BORDER_LAVA, ORE_URANIUM, JET_FLAME, ENCASED_JET_FLAME, TRANS,
+        MUSHGLOOM, TORCHBERRY, ENDER, TIME, SORT;
+        public String getName() {
+            return name().toLowerCase(Locale.ROOT);
         }
+
+    }
+    private static final PropertyEnum<GapType> GAP_VARIANT = PropertyEnum.create("variant", GapType.class);
+    private static final PropertyEnum<GapType> GAP_TYPE = PropertyEnum.create("type", GapType.class);
+    private static class GapVariantBlock extends Plain {
+
+        @Override
+        protected BlockStateContainer createBlockState() {
+            return new BlockStateContainer(this, GAP_VARIANT);
+        }
+
+    }
+    private static class GapTypeBlock extends Plain {
+
+        @Override
+        protected BlockStateContainer createBlockState() {
+            return new BlockStateContainer(this, GAP_TYPE);
+        }
+
+    }
+    private static Map<GapType, Integer> gapColors(String id, Block block, PropertyEnum<GapType> property) {
+        Map<GapType, Integer> result = new java.util.EnumMap<>(GapType.class);
+        colors(Map.of(id, block)).forEach((state, hue) -> result.put(state.getValue(property), hue));
+        return result;
+    }
+    @Test
+    void multiPurposeBlocksColorOnlyTheirLuminousVariants() {
+        assertEquals(Map.of(GapType.GLOWFLOWER, 0xFEB, GapType.BURNING_BLOSSOM, 0xF94),
+            gapColors("biomesoplenty:flower_0", new GapVariantBlock(), GAP_VARIANT));
+        assertEquals(Map.of(GapType.GLOWSHROOM, 0x6F4, GapType.NETHER, 0xF96),
+            gapColors("biomesoplenty:terrarium", new GapVariantBlock(), GAP_VARIANT));
+        assertEquals(Map.of(GapType.GLOWING, 0xA7F),
+            gapColors("biomesoplenty:coral", new GapVariantBlock(), GAP_VARIANT));
+        assertEquals(Map.of(GapType.FIRESTONE, 0xF61),
+            gapColors("railcraft:ore_magic", new GapVariantBlock(), GAP_VARIANT));
+        assertEquals(Map.of(GapType.JET_FLAME, 0xFCA, GapType.ENCASED_JET_FLAME, 0xFCA),
+            gapColors("twilightforest:fire_jet", new GapVariantBlock(), GAP_VARIANT));
+        assertEquals(Map.of(GapType.TIME, 0xFFC, GapType.TRANS, 0x8FF),
+            gapColors("twilightforest:magic_log_core", new GapVariantBlock(), GAP_VARIANT));
+        assertEquals(Map.of(GapType.MUSHGLOOM, 0x420, GapType.TORCHBERRY, 0xFEC),
+            gapColors("twilightforest:twilight_plant", new GapVariantBlock(), GAP_VARIANT));
+        assertEquals(Map.of(GapType.REDSTONE, 0x611, GapType.GLOWSTONE, 0xFD3),
+            gapColors("nuclearcraft:solid_fission_sink", new GapTypeBlock(), GAP_TYPE));
+        assertEquals(Map.of(GapType.REDSTONE, 0xF22, GapType.GLOWSTONE, 0xFC7, GapType.ENDER, 0x4FB),
+            gapColors("thermalfoundation:ore_fluid", new GapTypeBlock(), GAP_TYPE));
+        assertEquals(Map.of(GapType.COKE_OVEN, 0xDCA),
+            gapColors("immersiveengineering:stone_device", new GapTypeBlock(), GAP_TYPE));
+        assertEquals(Map.of(GapType.ELECTRIC_LANTERN, 0xDA8),
+            gapColors("immersiveengineering:metal_device1", new GapTypeBlock(), GAP_TYPE));
+        assertEquals(Map.of(GapType.BORDER_LAVA, 0xFCA),
+            gapColors("techguns:nethermetal", new GapTypeBlock(), GAP_TYPE));
+        assertEquals(Map.of(GapType.ORE_URANIUM, 0x8F8),
+            gapColors("techguns:basicore", new GapTypeBlock(), GAP_TYPE));
+        // The same IDs without the expected property stay untouched.
+        for (String id : new String[]{"biomesoplenty:flower_0", "nuclearcraft:cooler", "railcraft:ore_magic",
+            "twilightforest:fire_jet", "immersiveengineering:stone_device", "thermalfoundation:ore_fluid"})
+            assertTrue(colors(Map.of(id, new Plain().setLightLevel(1))).isEmpty(), id);
+    }
+    private static final PropertyBool BURNING = PropertyBool.create("burning");
+    private static final PropertyBool ACTIVE = PropertyBool.create("active");
+    private static class Bloomery extends Plain {
+
+        @Override
+        protected BlockStateContainer createBlockState() {
+            return new BlockStateContainer(this, BURNING);
+        }
+
+    }
+    private static class WoodPile extends Plain {
+
+        @Override
+        protected BlockStateContainer createBlockState() {
+            return new BlockStateContainer(this, ACTIVE);
+        }
+
+    }
+    @Test
+    void burningStatesAreSelectedByTheirBooleanProperties() {
+        Block bloomery = new Bloomery();
+        assertEquals(Map.of(bloomery.getDefaultState().withProperty(BURNING, true), 0xDCA),
+            colors(Map.of("embersconstruct:bloomery", bloomery)));
+        Block pile = new WoodPile();
+        assertEquals(Map.of(pile.getDefaultState().withProperty(ACTIVE, true), 0xF83),
+            colors(Map.of("forestry:wood_pile", pile)));
     }
     @Test
     void luminousDyeFamiliesRespectAllColorsAndCustomApis() {
