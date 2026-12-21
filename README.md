@@ -131,17 +131,24 @@ As of 0.7.7-beta, Pulsar includes presets for the following mods:
 
 ## Benchmarks
 
-Measured on 2026-10-30 with Minecraft 1.12.2 / Cleanroom 0.6.13-alpha, comparing vanilla lighting, Alfheim 1.6, and Pulsar `0.6.0` in SCALAR and RGB (`RGB_MAX`) modes.
+How long the server took to finish lighting after placing or breaking a glowstone block on the ground, under open sky:
 
-The charts measure dedicated-server latency from a block change through completed lighting, including the completion adapter. Each value is the median of four fresh-JVM run means; whiskers show the minimum and maximum. The CPU is a Ryzen AI MAX+ 395, with Java 25 and a fixed 4 GiB heap. Lower is better; axes use a logarithmic scale.
+![Block light update times](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/assets/benchmarks/2026-12-21/block-updates.png)
 
-![Block light update completion times](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/assets/benchmarks/2026-10-30/block-updates.png)
+How long it took after removing or replacing the center block of a 64×64 stone roof at y = 254, which lets sky light fall about 250 blocks to the ground or shades it again:
 
-![Sky light update completion times](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/assets/benchmarks/2026-10-30/sky-updates.png)
+![Sky light update times](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/assets/benchmarks/2026-12-21/sky-updates.png)
 
-Vanilla passes the open-sky block-light test, but fails the roof fixture's initial stored sky-light validation, so no vanilla sky-update time is scored. RGB computes additional colored-light information. These repeated, individually awaited updates do not measure FPS, chunk generation, or concurrent update throughput.
+- Tested on 2026-12-21 via [Lightbench 2.0.1](https://github.com/Sumire-Labs/lightbench/releases/tag/2.0.1) on a Minecraft 1.12.2 dedicated server
+- Compared vanilla lighting, Alfheim 1.7, and Pulsar `0.8.0-beta` in SCALAR and RGB (`RGB_MAX`) modes
+- Cleanroom 0.7.20-alpha and Java 25 with a 4 GiB heap, on a Ryzen AI MAX+ 395
+- Each bar is the median of five runs; whiskers show the fastest and slowest run
+- Vanilla has no roof result: its sky light failed Lightbench's check before timing began
+- One RGB run took about four times as long on the roof test; the cause is not yet known
 
-See the [measured values and run ranges](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/assets/benchmarks/2026-10-30/results.md) and [raw measurement results](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/assets/benchmarks/2026-10-30/measurement-evidence.zip) for the full comparison.
+Each update is a single block change, awaited before the next, so these numbers do not show FPS, chunk generation, many updates at once, or sending light to clients.
+
+[Full results](https://github.com/Sumire-Labs/Pulsar/blob/main/assets/benchmarks/2026-12-21/results.md) · [Raw measurement data](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/assets/benchmarks/2026-12-21/measurement-evidence.zip)
 
 For an end-to-end lighting check, the [dedicated-server play test](src/playTest/README.md) compares the light received over TCP with the color and brightness of a rendered wall in SCALAR and RGB clients.
 
