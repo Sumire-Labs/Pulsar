@@ -127,6 +127,7 @@ As of 0.7.7-beta, Pulsar includes presets for the following mods:
 - Twilight Forest
 - Unseen's Dungeon Additions (BOMD/DA)
 - Unseen's Nether Backport
+- Wild Caves 4
 - Xtones
 
 ## Benchmarks
