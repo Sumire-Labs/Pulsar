@@ -16,6 +16,11 @@ import java.util.Arrays;
  * Update preserves vanilla indices {@code 0..15} and appends negative-Y
  * sections at the end in reverse order. Keeping that translation here stops
  * storage layout details from leaking into the BFS hot paths.
+ *
+ * <p>Chunk packets select sections with a bit mask. Usually a section's bit is
+ * its storage index, but Caves &amp; Cliffs API can sort storage by height while
+ * packets keep the legacy order, so a context may carry a separate packet bit
+ * for every section.
  */
 public final class WorldHeightContext {
 
@@ -28,14 +33,17 @@ public final class WorldHeightContext {
     private final int maxLightSection;
     private final int[] storageIndexBySection;
     private final int[] sectionByStorageIndex;
+    /** Chunk-packet bit by ascending section, or null when it equals the storage index. */
+    private final int[] packetBitBySection;
 
     private WorldHeightContext(final int minSection, final int maxSection,
         final int[] storageIndexBySection, final int maxBlockY) {
-        this(minSection, maxSection, storageIndexBySection, maxBlockY, 0);
+        this(minSection, maxSection, storageIndexBySection, maxBlockY, 0, null);
     }
 
     private WorldHeightContext(final int minSection, final int maxSection,
-        final int[] storageIndexBySection, final int maxBlockY, final int storageSectionCount) {
+        final int[] storageIndexBySection, final int maxBlockY, final int storageSectionCount,
+        final int[] packetBitBySection) {
         if (minSection > maxSection) {
             throw new IllegalArgumentException("Minimum section exceeds maximum section");
         }
@@ -66,6 +74,29 @@ public final class WorldHeightContext {
                 throw new IllegalArgumentException("Duplicate storage section index: " + storageIndex);
             }
             this.sectionByStorageIndex[storageIndex] = logicalIndex + minSection;
+        }
+
+        if (packetBitBySection == null || Arrays.equals(packetBitBySection, this.storageIndexBySection)) {
+            this.packetBitBySection = null;
+        } else {
+            if (packetBitBySection.length != totalSections) {
+                throw new IllegalArgumentException("Packet mapping length does not match section bounds");
+            }
+            // Masks translate through int bits on both sides.
+            if (maximumStorageIndex >= Integer.SIZE) {
+                throw new IllegalArgumentException("Storage section index out of range: " + maximumStorageIndex);
+            }
+            int seen = 0;
+            for (final int bit : packetBitBySection) {
+                if (bit < 0 || bit >= Integer.SIZE) {
+                    throw new IllegalArgumentException("Packet section bit out of range: " + bit);
+                }
+                if ((seen & (1 << bit)) != 0) {
+                    throw new IllegalArgumentException("Duplicate packet section bit: " + bit);
+                }
+                seen |= 1 << bit;
+            }
+            this.packetBitBySection = packetBitBySection.clone();
         }
     }
 
@@ -104,6 +135,17 @@ public final class WorldHeightContext {
         return new WorldHeightContext(minSection, maxSection, storageIndexBySection, (maxSection << 4) | 15);
     }
 
+    /**
+     * Like {@link #mapped(int, int, int[])}, with the chunk-packet bit of every
+     * ascending section. Null, or bits equal to the storage indices, means
+     * packets select sections by storage index.
+     */
+    public static WorldHeightContext mapped(final int minSection, final int maxSection,
+        final int[] storageIndexBySection, final int[] packetBitBySection) {
+        return new WorldHeightContext(minSection, maxSection, storageIndexBySection, (maxSection << 4) | 15, 0,
+            packetBitBySection);
+    }
+
     /** Ascending world sections within a shared physical storage range. */
     public static WorldHeightContext withinStorageRange(final int minSection, final int maxSection,
         final int storageMinSection, final int storageMaxSection) {
@@ -118,7 +160,7 @@ public final class WorldHeightContext {
             mapping[i] = minSection - storageMinSection + i;
         }
         return new WorldHeightContext(minSection, maxSection, mapping, (maxSection << 4) | 15,
-            storageMaxSection - storageMinSection + 1);
+            storageMaxSection - storageMinSection + 1, null);
     }
 
     public int getMinSection() {
@@ -211,6 +253,48 @@ public final class WorldHeightContext {
         return storageIndex >= 0 && storageIndex < this.sectionByStorageIndex.length
             ? this.sectionByStorageIndex[storageIndex]
             : Integer.MIN_VALUE;
+    }
+
+    /**
+     * Bit of a world section in chunk-packet section masks, or {@code -1}
+     * outside the block bounds. Equals {@link #getStorageIndex(int)} unless the
+     * height mod sends sections in another order than it stores them.
+     */
+    public int getPacketBit(final int sectionY) {
+        final int logicalIndex = this.getSectionIndex(sectionY);
+        if (logicalIndex < 0)
+            return -1;
+        return this.packetBitBySection == null
+            ? this.storageIndexBySection[logicalIndex]
+            : this.packetBitBySection[logicalIndex];
+    }
+
+    /** Storage slots of the sections a chunk-packet mask selects. {@code -1} stays {@code -1}. */
+    public int packetMaskToStorageMask(final int packetMask) {
+        return this.packetBitBySection == null || packetMask == -1
+            ? packetMask
+            : remapMask(packetMask, this.packetBitBySection, this.storageIndexBySection);
+    }
+
+    /** Chunk-packet bits of the sections a storage-slot mask selects. {@code -1} stays {@code -1}. */
+    public int storageMaskToPacketMask(final int storageMask) {
+        return this.packetBitBySection == null || storageMask == -1
+            ? storageMask
+            : remapMask(storageMask, this.storageIndexBySection, this.packetBitBySection);
+    }
+
+    private static int remapMask(final int mask, final int[] fromBits, final int[] toBits) {
+        int mapped = 0;
+        int known = 0;
+        for (int i = 0; i < fromBits.length; ++i) {
+            final int from = 1 << fromBits[i];
+            known |= from;
+            if ((mask & from) != 0)
+                mapped |= 1 << toBits[i];
+        }
+        // Both sides number the same sections 0..n-1, so a bit beyond them
+        // (such as the marker that keeps a one-section refresh partial) maps to itself.
+        return mapped | (mask & ~known);
     }
 
 }

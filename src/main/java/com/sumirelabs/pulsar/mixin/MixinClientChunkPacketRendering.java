@@ -28,12 +28,13 @@ public abstract class MixinClientChunkPacketRendering {
         }
 
         final var height = WorldUtil.getHeightContext(world);
+        // The packet's mask holds packet bits, not storage slots.
         final int mask = packet.getExtractedSize();
         int remaining = mask;
         for (int section = height.getMinSection(); section <= height.getMaxSection(); ++section) {
-            final int slot = height.getStorageIndex(section);
-            if (slot >= 0 && slot < Integer.SIZE)
-                remaining &= ~(1 << slot);
+            final int bit = height.getPacketBit(section);
+            if (bit >= 0 && bit < Integer.SIZE)
+                remaining &= ~(1 << bit);
         }
         if (remaining != 0 || mask == 0) {
             original.call(world, x1, y1, z1, x2, y2, z2);
@@ -45,8 +46,8 @@ public abstract class MixinClientChunkPacketRendering {
         int first = Integer.MIN_VALUE;
         final int end = height.getMaxSection() + 1;
         for (int section = height.getMinSection(); section <= end; ++section) {
-            final int slot = height.getStorageIndex(section);
-            if (slot >= 0 && slot < Integer.SIZE && (mask & (1 << slot)) != 0) {
+            final int bit = height.getPacketBit(section);
+            if (bit >= 0 && bit < Integer.SIZE && (mask & (1 << bit)) != 0) {
                 if (first == Integer.MIN_VALUE)
                     first = section;
             } else if (first != Integer.MIN_VALUE) {

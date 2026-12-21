@@ -750,7 +750,9 @@ public final class WorldLightManager {
             }
             if (changed == 0)
                 return;
-            int[] masks = ChunkUpdateMasks.split(changed, this.heightContext.getFullChunkSectionMask());
+            // The snapshot compares storage slots; packets select sections by packet bit.
+            int[] masks = ChunkUpdateMasks.split(this.heightContext.storageMaskToPacketMask(changed),
+                this.heightContext.getFullChunkSectionMask());
             packets = new SPacketChunkData[masks.length];
             for (int i = 0; i < masks.length; i++)
                 packets[i] = new SPacketChunkData(sent.chunk, masks[i]);
@@ -759,7 +761,10 @@ public final class WorldLightManager {
             sent.entry.sendPacket(packet);
     }
 
-    /** Refresh an existing client chunk without unloading its tracked entities. */
+    /**
+     * Refresh an existing client chunk without unloading its tracked entities.
+     * The mask holds packet bits, as {@code PlayerChunkMapEntry} collects them.
+     */
     public void sendChunkLightRefresh(final PlayerChunkMapEntry entry, final Chunk chunk, final int mask) {
         for (int part : ChunkUpdateMasks.split(mask, this.heightContext.getFullChunkSectionMask()))
             entry.sendPacket(new SPacketChunkData(chunk, part));

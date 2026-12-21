@@ -96,6 +96,59 @@ class WorldHeightContextTest {
     }
 
     @Test
+    void packetBitsDefaultToStorageIndices() {
+        final WorldHeightContext context = WorldHeightContext.mapped(-1, 0, new int[]{1, 0}, new int[]{1, 0});
+
+        assertEquals(1, context.getPacketBit(-1));
+        assertEquals(0, context.getPacketBit(0));
+        assertEquals(-1, context.getPacketBit(1));
+        assertEquals(0b10, context.packetMaskToStorageMask(0b10));
+        assertEquals(0b10, context.storageMaskToPacketMask(0b10));
+        assertEquals(1, WorldHeightContext.VANILLA.getPacketBit(1));
+        assertEquals(0x8001, WorldHeightContext.VANILLA.packetMaskToStorageMask(0x8001));
+    }
+
+    @Test
+    void modernStorageOrderKeepsLegacyPacketBits() {
+        // Caves & Cliffs API with MODERN order: storage ascends from Y=-64,
+        // packets keep the legacy order (0..19 in place, then -1 down to -4).
+        final int[] storage = new int[24];
+        final int[] packet = new int[24];
+        for (int sectionY = -4; sectionY <= 19; ++sectionY) {
+            storage[sectionY + 4] = sectionY + 4;
+            packet[sectionY + 4] = sectionY >= 0 ? sectionY : 19 - sectionY;
+        }
+
+        final WorldHeightContext context = WorldHeightContext.mapped(-4, 19, storage, packet);
+
+        assertEquals(0, context.getStorageIndex(-4));
+        assertEquals(23, context.getPacketBit(-4));
+        assertEquals(4, context.getStorageIndex(0));
+        assertEquals(0, context.getPacketBit(0));
+        assertEquals(1, context.packetMaskToStorageMask(1 << 23));
+        assertEquals(1 << 4, context.packetMaskToStorageMask(1));
+        assertEquals(1, context.storageMaskToPacketMask(1 << 4));
+        assertEquals(1 << 20, context.storageMaskToPacketMask(1 << 3));
+        assertEquals(0xFFFFFF, context.packetMaskToStorageMask(0xFFFFFF));
+        assertEquals(-1, context.packetMaskToStorageMask(-1));
+        assertEquals(-1, context.storageMaskToPacketMask(-1));
+        // A bit beyond the world's sections names no section and is kept.
+        assertEquals(1 << 30 | 1, context.storageMaskToPacketMask(1 << 30 | 1 << 4));
+        for (int bit = 0; bit < 24; ++bit)
+            assertEquals(1 << bit, context.storageMaskToPacketMask(context.packetMaskToStorageMask(1 << bit)));
+    }
+
+    @Test
+    void packetMappingRejectsDuplicateOrOutOfRangeBits() {
+        assertThrows(IllegalArgumentException.class,
+            () -> WorldHeightContext.mapped(-1, 0, new int[]{0, 1}, new int[]{1, 1}));
+        assertThrows(IllegalArgumentException.class,
+            () -> WorldHeightContext.mapped(-1, 0, new int[]{0, 1}, new int[]{1, 32}));
+        assertThrows(IllegalArgumentException.class,
+            () -> WorldHeightContext.mapped(-1, 0, new int[]{0, 1}, new int[]{0}));
+    }
+
+    @Test
     void standardCaveBiomesWorldUsesShiftedStorageAndTheFullPhysicalMask() {
         final WorldHeightContext context = WorldHeightContext.withinStorageRange(0, 15, -4, 19);
 

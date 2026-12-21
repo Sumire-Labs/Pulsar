@@ -30,10 +30,16 @@ import net.minecraftforge.fml.common.Loader;
  * optional dependency. Contexts are cached weakly per world; height changes
  * require rebuilding chunk storage in Depths Update itself, so a context is
  * immutable for a world's lifetime.
+ *
+ * <p>This API is the one of Depths Update up to a12 and of forks built on it,
+ * such as Depths Update Lite. Depths Update 0.1.13 and later keep the mod id
+ * but moved the height engine to Caves &amp; Cliffs API, which
+ * {@link CavesCliffsHeightBridge} reads; without this API the mod is treated
+ * as absent here.
  */
 public final class DepthsUpdateBridge {
 
-    public static final boolean LOADED = Loader.isModLoaded("depthsupdate");
+    public static final boolean LOADED = Loader.isModLoaded("depthsupdate") && hasHeightApi();
 
     private static final int UNRESOLVED = 0;
     private static final int OK = 1;
@@ -47,6 +53,15 @@ public final class DepthsUpdateBridge {
     private static DepthsUpdateStorageIndexInvoker storageIndexInvoker;
 
     private DepthsUpdateBridge() {}
+
+    private static boolean hasHeightApi() {
+        try {
+            Class.forName("sayys.depthsupdate.api.DepthsUpdateAPI", false, DepthsUpdateBridge.class.getClassLoader());
+            return true;
+        } catch (final ClassNotFoundException | LinkageError e) {
+            return false;
+        }
+    }
 
     public static WorldHeightContext getHeightContext(final World world) {
         if (world == null || world.provider == null) {

@@ -16,6 +16,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.sumirelabs.pulsar.light.ChunkPacketCoordinates;
 import com.sumirelabs.pulsar.light.ChunkPacketLight;
 import com.sumirelabs.pulsar.light.PulsarChunk;
+import com.sumirelabs.pulsar.util.WorldHeightContext;
 import com.sumirelabs.pulsar.util.WorldUtil;
 
 import net.minecraft.network.PacketBuffer;
@@ -51,13 +52,15 @@ public abstract class MixinSPacketChunkData implements ChunkPacketCoordinates {
     private ExtendedBlockStorage[] pulsar$getPacketSections(
         final Chunk chunk, final boolean hasSky, final int sectionMask, final ExtendedBlockStorage[] storage) {
         if (this.pulsar$packetSections == null) {
-            this.pulsar$packetSections = chunk instanceof PulsarChunk
-                ? ChunkPacketLight.prepareSections(
-                    WorldUtil.getHeightContext(chunk.getWorld()),
+            if (chunk instanceof PulsarChunk) {
+                final WorldHeightContext height = WorldUtil.getHeightContext(chunk.getWorld());
+                this.pulsar$packetSections = ChunkPacketLight.prepareSections(height,
                     ((PulsarChunk) chunk).pulsar$getBlockNibbles(),
                     ((PulsarChunk) chunk).pulsar$getSkyNibbles(), storage, hasSky,
-                    sectionMask == 0xFFFF ? -1 : sectionMask)
-                : storage;
+                    sectionMask == 0xFFFF ? -1 : height.packetMaskToStorageMask(sectionMask));
+            } else {
+                this.pulsar$packetSections = storage;
+            }
         }
         return this.pulsar$packetSections;
     }
@@ -92,8 +95,9 @@ public abstract class MixinSPacketChunkData implements ChunkPacketCoordinates {
             if (pulsarChunk.pulsar$isLightReady()) {
                 // Vanilla treats 0xFFFF as a full lifecycle packet. Retain a
                 // full sync there for height mods which append storage slots.
-                pulsarChunk.pulsar$syncLightToVanilla(
-                    changedSectionFilter == 0xFFFF ? -1 : changedSectionFilter);
+                pulsarChunk.pulsar$syncLightToVanilla(changedSectionFilter == 0xFFFF
+                    ? -1
+                    : WorldUtil.getHeightContext(chunk.getWorld()).packetMaskToStorageMask(changedSectionFilter));
             }
         }
     }
