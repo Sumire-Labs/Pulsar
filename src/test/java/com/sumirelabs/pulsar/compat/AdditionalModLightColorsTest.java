@@ -220,6 +220,38 @@ class AdditionalModLightColorsTest {
         assertTrue(colors(Map.of("thaumicaugmentation:ancient_light", new Plain(),
             "thaumicaugmentation:stone", new Plain())).isEmpty());
     }
+
+    // Wild Caves 4 has types 0-9; 10 and 11 stand in for types a later release might add.
+    private static final PropertyInteger CAP_TYPE = PropertyInteger.create("type", 0, 11);
+    private static class WildCavesCap extends Plain {
+
+        @Override
+        protected BlockStateContainer createBlockState() {
+            return new BlockStateContainer(this, CAP_TYPE);
+        }
+
+    }
+    @Test
+    void wildCavesGlowcapsAreGreenAndIceshroomsBlueAtTheirConfiguredLevel() {
+        Block cap = new WildCavesCap().setLightLevel(5F / 15F);
+        var registered = colors(Map.of("wildcaves4:cap", cap));
+        assertEquals(10, registered.size());
+        for (int type = 0; type < 12; type++) {
+            IBlockState state = cap.getDefaultState().withProperty(CAP_TYPE, type);
+            if (type >= 10) {
+                assertFalse(registered.containsKey(state), "type=" + type);
+                continue;
+            }
+            assertEquals(type < 6 ? 0x7F5 : 0x5BF, registered.get(state), "type=" + type);
+            for (boolean projected : new boolean[]{false, true})
+                assertEquals(type < 6 ? 0x252 : 0x245,
+                    RgbLightAccess.effectiveEmission(RgbLight.normalize(registered.get(state)), state.getLightValue(),
+                        projected),
+                    "type=" + type);
+        }
+        assertTrue(colors(Map.of("wildcaves4:cap", new Plain())).isEmpty());
+        assertTrue(colors(Map.of("wildcaves4:cap", new CustomSource())).isEmpty());
+    }
     @Test
     void crystalPanesHaveSeparateRegistryIdsWithoutAColorProperty() {
         String[] names = {"white", "red", "orange", "yellow", "green", "blue", "indigo", "violet", "black"};

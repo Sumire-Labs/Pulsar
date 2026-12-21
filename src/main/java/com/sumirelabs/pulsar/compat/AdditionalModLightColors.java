@@ -95,6 +95,15 @@ final class AdditionalModLightColors {
         hue(lookup, output, 0xFC7, "nb:shroom_light");
         hue(lookup, output, 0xFCA, "da:fire_stone_lit", "da:aza_vines_berries");
         hue(lookup, output, 0xBDF, "da:farum_lantern");
+
+        // Wild Caves 4 1.0.1 registers every glowing plant as one cap block: types 0-5 are
+        // glowcaps and gloweed, 6-9 iceshrooms. Hues are the average texture colors.
+        ModLightColors.register(lookup, output, "wildcaves4:cap", state -> switch (String.valueOf(
+            ModLightColors.namedProperty(state, "type"))) {
+            case "0", "1", "2", "3", "4", "5" -> 0x7F5;
+            case "6", "7", "8", "9" -> 0x5BF;
+            default -> null;
+        });
     }
 
     /** Additional native emitters found by auditing 1.12.2 registrations and emission implementations. */
