@@ -141,7 +141,7 @@ public final class RgbBlockEngine extends ScalarBlockEngine {
                     : storage.snapshot(previous == null ? 1 : previous.revision + 1,
                         ((com.sumirelabs.pulsar.light.PulsarChunk) chunk).pulsar$getBlockNibbles(), previous);
                 if (projected)
-                    RgbCanonicalLight.install(chunk, next, false, storage.empty[0], heightContext);
+                    RgbCanonicalLight.install(chunk, next, false, storage.empty[0], null, heightContext);
                 if (previous == null || !previous.sameLightData(next)) {
                     // A client's own colors are neither saved nor sent.
                     if (!world.isRemote)

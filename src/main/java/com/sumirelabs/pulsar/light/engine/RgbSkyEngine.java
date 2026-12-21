@@ -208,7 +208,8 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
                         ? storage.maximumSnapshot(revision, true, previous)
                         : storage.skySnapshot(heightContext, revision, canonical, previous);
                     if (projected)
-                        RgbCanonicalLight.install(chunk, next, true, storage.empty[0], heightContext);
+                        RgbCanonicalLight.install(chunk, next, true, storage.empty[0], storage.lazySkySections(),
+                            heightContext);
                 }
                 if (previous == null || !previous.sameLightData(next)) {
                     // A client's own colors are neither saved nor sent.
