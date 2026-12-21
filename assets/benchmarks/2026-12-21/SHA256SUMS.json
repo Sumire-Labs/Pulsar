@@ -1,0 +1,13 @@
+{
+  ".gitattributes": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da",
+  "block-updates.png": "0bb69718c50a36f4cd4a50af0d2e02c108e8d11eb2981ea278f6705649c3badb",
+  "block-updates.svg": "d34f4cfdb9ecceb089fd86715979946fdef59a4f7c3cc9cd1ac95080da64f094",
+  "evidence-sha256.json": "9e5a38d67c60e39cc48ae6218e3a17aa24c789e060a6e785d30a8f40a91fcb0c",
+  "inputs.json": "bfdc8659cc81ede3df7d623f0467fbbbe096be73816355bfe2dd152c905e2fea",
+  "measurement-evidence.zip": "ac601c533a3de97b2bf98b70cb7e4449b38959ba70a3b55dbd3bdfc9f6f69525",
+  "per-run.csv": "d86fe8bd0ece98413e4bd5e9e2d8601b69e95462b094a9548fdf7d74ea08e3b8",
+  "results.md": "201a58a2219b1e3befecb9a36496de38bdff33b69201b9941bf3c92806ed9aca",
+  "sky-updates.png": "2393cd4679392adb8708133f393df148e18f2233ceda3a3d21dfd0dbf8f2bf9a",
+  "sky-updates.svg": "58b201c62465a54fc24605eeba4051a6f41b175678c05d263197d6a00cd6c1e2",
+  "summary.json": "71fc0c821dbb5beaa967cd8fe1ba47800cad52af096742bb34c4f163cad0fa34"
+}
