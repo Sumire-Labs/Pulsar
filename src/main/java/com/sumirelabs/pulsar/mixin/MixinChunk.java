@@ -395,8 +395,9 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
 
     @Unique
     private static boolean pulsar$packetIncludes(final WorldHeightContext height, final int index, final int mask) {
-        int slot = height.getStorageIndex(height.getMinLightSection() + index);
-        return slot >= 0 && slot < Integer.SIZE && (mask & (1 << slot)) != 0;
+        // Packet masks use packet bits, which a height mod may order differently from storage.
+        int bit = height.getPacketBit(height.getMinLightSection() + index);
+        return bit >= 0 && bit < Integer.SIZE && (mask & (1 << bit)) != 0;
     }
 
     @Override
