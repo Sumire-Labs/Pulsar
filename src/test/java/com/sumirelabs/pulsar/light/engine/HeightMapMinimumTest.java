@@ -6,8 +6,8 @@ package com.sumirelabs.pulsar.light.engine;
 import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.sumirelabs.pulsar.mixin.MixinChunkVanillaLighting;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
 
@@ -54,13 +54,13 @@ class HeightMapMinimumTest {
         var height = MixinChunkVanillaLighting.class.getDeclaredField("pulsar$vanillaHeightContext");
         height.setAccessible(true);
         var generate = MixinChunkVanillaLighting.class.getDeclaredMethod("pulsar$generateSkylightMap",
-            CallbackInfo.class);
+            Operation.class);
         generate.setAccessible(true);
         for (int minSection : new int[]{0, -2}) {
             height.set(chunk, WorldHeightContext.contiguous(minSection, 15));
             for (boolean mixed : new boolean[]{false, true}) {
                 chunk.mixed = mixed;
-                generate.invoke(chunk, new CallbackInfo("generateSkylightMap", true));
+                generate.invoke(chunk, (Object) null);
                 assertEquals(minSection * 16, chunk.heightMapMinimum);
                 assertEquals(Arrays.stream(chunk.heightMap).min().orElseThrow(), chunk.heightMapMinimum);
                 assertEquals(mixed ? 8 : minSection * 16, chunk.heightMap[1]);

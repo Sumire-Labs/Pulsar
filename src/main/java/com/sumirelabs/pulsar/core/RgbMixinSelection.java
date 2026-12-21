@@ -21,6 +21,7 @@ public final class RgbMixinSelection implements IMixinConfigPlugin {
     private boolean rgb;
     private boolean optifine;
     private boolean celeritasTerrain;
+    private boolean heightModLightReads;
     private static boolean enabled;
     public static boolean rgbEnabled() {
         return enabled;
@@ -31,6 +32,8 @@ public final class RgbMixinSelection implements IMixinConfigPlugin {
         ClassLoader loader = Launch.classLoader != null ? Launch.classLoader : getClass().getClassLoader();
         optifine = loader.getResource("net/optifine/reflect/ReflectorForge.class") != null;
         celeritasTerrain = loader.getResource("org/taumc/celeritas/mixin/core/terrain/RenderGlobalMixin.class") != null;
+        heightModLightReads = loader.getResource("sayys/cavesapi/api/CavesAPI.class") != null
+            || loader.getResource("sayys/depthsupdate/api/DepthsUpdateAPI.class") != null;
         try {
             var home = Launch.minecraftHome == null ? new java.io.File(".") : Launch.minecraftHome;
             var path = home.toPath().resolve("config/pulsar.cfg");
@@ -62,6 +65,10 @@ public final class RgbMixinSelection implements IMixinConfigPlugin {
         // strict injection requirements and all other corrections unchanged.
         if (optifine && name.equals("MixinPartialBlockModelLight"))
             return false;
+        // Depths Update before 0.2.0, with or without its bundled Caves & Cliffs API,
+        // reads light from vanilla storage ahead of MixinChunk.
+        if (name.equals("MixinChunkHeightModLight"))
+            return heightModLightReads;
         return !name.startsWith("MixinRgb") || name.equals("MixinRgbCeleritasRenderer")
             || name.equals("MixinRgbQuadLightmap") || name.equals("MixinRgbFbpUploader")
             || name.equals("MixinRgbFbpLegacyRenderer") || rgb;

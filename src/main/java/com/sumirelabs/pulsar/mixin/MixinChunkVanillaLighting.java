@@ -12,6 +12,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.sumirelabs.pulsar.compat.FluidLightBridge;
 import com.sumirelabs.pulsar.light.PulsarChunk;
 import com.sumirelabs.pulsar.light.WorldLightManager;
@@ -33,8 +35,14 @@ import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
  * Replaces vanilla chunk-light bookkeeping that would otherwise write around
  * Pulsar's asynchronous engine. Persistent Pulsar state remains in
  * {@link MixinChunk}; this mixin owns only vanilla method interception.
+ *
+ * <p>Height mods replace the same methods with their own vanilla-style light
+ * code for extended worlds: Caves &amp; Cliffs API cancels them at their head or
+ * wraps them. Pulsar's replacements wrap the whole method and never call it,
+ * and the higher priority keeps these wrappers outermost, so they run instead
+ * of either.
  */
-@Mixin(Chunk.class)
+@Mixin(value = Chunk.class, priority = 1500)
 @SuppressWarnings("deprecation")
 public abstract class MixinChunkVanillaLighting {
 
@@ -84,8 +92,8 @@ public abstract class MixinChunkVanillaLighting {
      * Rebuilds the heightmap and a scalar vanilla skylight baseline while the
      * asynchronous engine owns the real propagation pass.
      */
-    @Inject(method = "generateSkylightMap", at = @At("HEAD"), cancellable = true, require = 0)
-    private void pulsar$generateSkylightMap(final CallbackInfo ci) {
+    @WrapMethod(method = "generateSkylightMap", require = 0)
+    private void pulsar$generateSkylightMap(final Operation<Void> original) {
         final int minBlockY = this.pulsar$getVanillaHeightContext().getMinBlockY();
         final int topSegment = this.getTopFilledSegment();
         this.heightMapMinimum = Integer.MAX_VALUE;
@@ -117,16 +125,14 @@ public abstract class MixinChunkVanillaLighting {
 
         this.isLightPopulated = true;
         this.markDirty();
-        ci.cancel();
     }
 
     /**
      * Keeps vanilla heightmap bookkeeping but leaves skylight writes to the
      * asynchronous engine.
      */
-    @Inject(method = "relightBlock", at = @At("HEAD"), cancellable = true, require = 0)
-    private void pulsar$relightBlock(final int x, final int y, final int z, final CallbackInfo ci) {
-        ci.cancel();
+    @WrapMethod(method = "relightBlock", require = 0)
+    private void pulsar$relightBlock(final int x, final int y, final int z, final Operation<Void> original) {
         final int minBlockY = this.pulsar$getVanillaHeightContext().getMinBlockY();
         final int oldHeight = this.heightMap[z << 4 | x];
         int newHeight = Math.max(oldHeight, y);
@@ -246,9 +252,8 @@ public abstract class MixinChunkVanillaLighting {
     /**
      * Pulsar's queue replaces vanilla incremental relight checks.
      */
-    @Inject(method = "enqueueRelightChecks", at = @At("HEAD"), cancellable = true, require = 0)
-    private void pulsar$enqueueRelightChecks(final CallbackInfo ci) {
-        ci.cancel();
+    @WrapMethod(method = "enqueueRelightChecks", require = 0)
+    private void pulsar$enqueueRelightChecks(final Operation<Void> original) {
     }
 
     /**
