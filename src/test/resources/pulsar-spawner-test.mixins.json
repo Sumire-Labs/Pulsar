@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8.7",
+  "compatibilityLevel": "JAVA_8",
+  "package": "com.sumirelabs.pulsar.mixin",
+  "mixins": ["MixinWorldEntitySpawner"],
+  "injectors": {"defaultRequire": 1}
+}

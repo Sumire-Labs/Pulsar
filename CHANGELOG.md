@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Depths Update 0.1.13 and later: light below Y=0 and above Y=255 again. These versions moved the height engine to Caves & Cliffs API, which Pulsar now reads, bundled or as its own mod and in either section order.
 - Depths Update and Caves & Cliffs API no longer override Pulsar's light reads and sky updates in taller worlds, which left light in empty sections dark and ran vanilla relighting.
 - RGB hues that did not match their blocks: Journey Into The Light's runes and obelisks, The Aurorian's lamps and crystals, TAIGA's dilithium, MIA's redstone lantern, Ender IO's cold fire and Unseen's farum lantern.
+- SpongeForge 7: servers no longer crash while loading worlds, which started in 0.7.6 ([#38](https://github.com/Sumire-Labs/Pulsar/issues/38)). Sponge replaces the vanilla mob spawner with its own, so Pulsar's check that keeps mobs from spawning in chunks whose light is not ready yet has no effect there.
 
 ## [0.8.0-beta] - 2026-12-21
 
