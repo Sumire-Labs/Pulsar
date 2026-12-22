@@ -24,7 +24,7 @@ public abstract class MixinRgbParticle implements RgbParticleDraw {
             return 0;
         double x = prevPosX + (posX - prevPosX) * partial, y = prevPosY + (posY - prevPosY) * partial,
             z = prevPosZ + (posZ - prevPosZ) * partial;
-        return uniform ? RgbDrawContext.enter(this, x, y, z) : RgbDrawContext.enterVertices(this, x, y, z);
+        return RgbDrawContext.enterParticle(this, x, y, z, uniform);
     }
 
 }

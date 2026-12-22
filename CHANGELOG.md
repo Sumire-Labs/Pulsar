@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- RGB: particles and block entities cost far less frame time, which grew in 0.8.0 with smooth block entity tints. Each tint looks its thread state up once instead of about 19 times and skips dynamic lights when none is loaded, and a frame reuses tints of the same block.
+- RGB: particles and block entities cost far less frame time, which grew in 0.8.0 with smooth block entity tints. Each tint looks its thread state up once instead of about 19 times and skips dynamic lights when none is loaded, and a frame reuses tints of the same block. Particles read it once per batch instead of once per particle.
 
 ### Removed
 

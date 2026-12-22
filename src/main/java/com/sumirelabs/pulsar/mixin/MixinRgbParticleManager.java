@@ -31,9 +31,11 @@ public abstract class MixinRgbParticleManager {
         }
         RgbDrawContext.openSession();
         int token = RgbDrawContext.suppressDraw();
+        boolean batch = RgbDrawContext.beginParticles();
         try {
             original.call(camera, partial);
         } finally {
+            RgbDrawContext.endParticles(batch);
             RgbDrawContext.restoreDraw(token);
             RgbDrawContext.closeSession();
         }
@@ -45,9 +47,11 @@ public abstract class MixinRgbParticleManager {
             return;
         }
         RgbDrawContext.openSession();
+        boolean batch = RgbDrawContext.beginParticles();
         try {
             original.call(camera, partial);
         } finally {
+            RgbDrawContext.endParticles(batch);
             RgbDrawContext.closeSession();
         }
     }
@@ -59,9 +63,9 @@ public abstract class MixinRgbParticleManager {
         int token = ((RgbParticleDraw) particle).pulsar$enterRgbDraw(partial, false);
         try {
             original.call(particle, buffer, camera, partial, rx, rz, ryz, rxy, rxz);
-            RgbVertexTint.apply(buffer, start, generation, RgbDrawContext.state());
+            RgbVertexTint.apply(buffer, start, generation, RgbDrawContext.particleState());
         } finally {
-            RgbDrawContext.close(token);
+            RgbDrawContext.closeParticle(token);
         }
     }
     @WrapOperation(method = "renderLitParticles", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/particle/Particle;renderParticle(Lnet/minecraft/client/renderer/BufferBuilder;Lnet/minecraft/entity/Entity;FFFFFF)V"))
@@ -72,9 +76,9 @@ public abstract class MixinRgbParticleManager {
         int token = ((RgbParticleDraw) particle).pulsar$enterRgbDraw(partial, true);
         try {
             original.call(particle, buffer, camera, partial, rx, rz, ryz, rxy, rxz);
-            RgbVertexTint.apply(buffer, start, generation, RgbDrawContext.state());
+            RgbVertexTint.apply(buffer, start, generation, RgbDrawContext.particleState());
         } finally {
-            RgbDrawContext.close(token);
+            RgbDrawContext.closeParticle(token);
         }
     }
 

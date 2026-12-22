@@ -25,6 +25,9 @@ public final class RgbDrawContext {
 
     }
     private static final ThreadLocal<Context> CONTEXT = ThreadLocal.withInitial(Context::new);
+    // The particle batch the client thread is drawing, with the thread state read once for all its particles.
+    private static Context particles;
+    private static DynamicObjectLight.Sample particleLight;
     private static final Object UNLIT = new Object();
     private static int textureUnits = -1;
     public static boolean supported() {
@@ -83,11 +86,56 @@ public final class RgbDrawContext {
             && context.field.sample(x, y, z, tint, originX, originY, originZ);
         return enterTint(owner, tint, true, field ? context.field.planes : null);
     }
+    /**
+     * Starts a particle batch. The manager draws thousands of particles a frame, each in its own scope, and every
+     * scope looked the thread's context, mesh view and object light up again. A batch reads them once.
+     *
+     * @return whether this call started the batch, for {@link #endParticles}
+     */
+    public static boolean beginParticles() {
+        if (particles != null || com.sumirelabs.pulsar.dynamic.DynamicLightClient.meshView() != null)
+            return false;
+        particles = CONTEXT.get();
+        particleLight = DynamicObjectLight.currentOutsideMesh();
+        return true;
+    }
+    public static void endParticles(boolean began) {
+        if (began) {
+            particles = null;
+            particleLight = null;
+        }
+    }
+    /** {@link #enter} or {@link #enterVertices} for a particle, through the batch when one is in progress. */
+    public static int enterParticle(Object owner, double x, double y, double z, boolean uniform) {
+        Context context = particles;
+        if (context == null)
+            return enter(owner, x, y, z, uniform);
+        // The manager checked availability for the batch; the world stays for its whole draw.
+        if (RgbShaderRuntime.active())
+            return 0;
+        return enterTint(context, owner, RgbClient.tintAbgr(0xFFFFFFFF, x, y, z, null, null, particleLight),
+            uniform, null);
+    }
+    /** {@link #state()} for the particle being drawn. */
+    public static RgbDrawState particleState() {
+        Context context = particles;
+        return context != null ? context.state : state();
+    }
+    /** {@link #close} for a scope from {@link #enterParticle}. */
+    public static void closeParticle(int token) {
+        Context context = particles;
+        if (context == null)
+            close(token);
+        else if (token != 0)
+            close(context, token);
+    }
     public static int enterUnlit() {
         return state().active() ? enterTint(UNLIT, 0xFFFFFFFF, true, null) : 0;
     }
     private static int enterTint(Object owner, int tint, boolean uniform, float[] field) {
-        Context context = CONTEXT.get();
+        return enterTint(CONTEXT.get(), owner, tint, uniform, field);
+    }
+    private static int enterTint(Context context, Object owner, int tint, boolean uniform, float[] field) {
         var texture = context.texture();
         boolean owns = !texture.inSession();
         if (owns)
@@ -111,7 +159,9 @@ public final class RgbDrawContext {
     public static void close(int token) {
         if (token == 0)
             return;
-        Context context = CONTEXT.get();
+        close(CONTEXT.get(), token);
+    }
+    private static void close(Context context, int token) {
         var state = context.state;
         boolean oldLightmap = state.lightmap;
         float oldU = state.lightU, oldV = state.lightV;

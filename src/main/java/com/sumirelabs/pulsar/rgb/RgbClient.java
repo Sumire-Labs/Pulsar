@@ -353,9 +353,19 @@ public final class RgbClient {
         // Read each thread-local once. A tint looks at eight cells, and particles and block entities take
         // thousands of tints a frame on the client thread, where these lookups are slow in large packs.
         var meshView = com.sumirelabs.pulsar.dynamic.DynamicLightClient.meshView();
+        return tintAbgr(color, x, y, z, surfaceLight, meshView,
+            meshView != null ? null : DynamicObjectLight.currentOutsideMesh());
+    }
+    /**
+     * {@link #tintAbgr(int, double, double, double, float[])} with the thread state a caller read once for many
+     * tints: the mesh view of this thread, null outside a mesh, and outside one the object light in scope.
+     */
+    static int tintAbgr(int color, double x, double y, double z, float[] surfaceLight,
+        com.sumirelabs.pulsar.dynamic.DynamicLightClient.ReadView meshView, DynamicObjectLight.Sample objectLight) {
+        if (!active() && !skyActive)
+            return color;
         boolean mesh = meshView != null;
         var dynamicView = mesh ? meshView : com.sumirelabs.pulsar.dynamic.DynamicLightClient.published();
-        var objectLight = mesh ? null : DynamicObjectLight.currentOutsideMesh();
         int bx = (int) Math.floor(x - .5), by = (int) Math.floor(y - .5), bz = (int) Math.floor(z - .5);
         // Without object or surface light, a white tint depends only on the eight cells. The client thread
         // takes the same ones many times a frame: block entities share corners and particles share blocks.
