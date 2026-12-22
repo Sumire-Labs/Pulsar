@@ -410,6 +410,11 @@ public class ScalarBlockEngine extends PulsarEngine {
                     continue;
                 }
             } else if ((queueValue & FLAG_WRITE_LEVEL) != 0L) {
+                // A decrease re-seeds an emitter it cleared with its own light. An earlier entry of this
+                // pass may already have lit it brighter, and that entry queued its own propagation.
+                if (this.getLightLevel(posX, posY, posZ) > propagatedLevel) {
+                    continue;
+                }
                 this.setLightLevel(posX, posY, posZ, propagatedLevel);
             }
 

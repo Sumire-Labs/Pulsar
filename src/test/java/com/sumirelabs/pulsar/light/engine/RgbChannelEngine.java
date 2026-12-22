@@ -312,6 +312,10 @@ final class RgbChannelEngine extends PulsarEngine {
                     continue;
                 }
             } else if ((queueValue & FLAG_WRITE_LEVEL) != 0L) {
+                // An earlier entry of this pass may already have lit the re-seeded emitter brighter.
+                if (this.getLightLevel(posX, posY, posZ) > propagatedLevel) {
+                    continue;
+                }
                 this.setLightLevel(posX, posY, posZ, propagatedLevel);
             }
 
