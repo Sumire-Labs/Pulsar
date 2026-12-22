@@ -81,6 +81,7 @@
     "MixinWorldRenderLight",
     "MixinRgbActiveTexture",
     "MixinRgbWorldDraw",
+    "MixinRgbFrame",
     "MixinRgbEntityRenderer",
     "MixinRgbTileRenderer",
     "MixinRgbHandRenderer",

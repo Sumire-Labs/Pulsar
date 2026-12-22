@@ -39,7 +39,31 @@ public final class DynamicLightClient {
     public static boolean inMesh() {
         return MESH_VIEW.get() != null;
     }
-    private record ReadView(World world, Map<Integer, DynamicLightField> fields, boolean rgb, boolean projected,
+    /** The view of the mesh this thread is building, or null outside a mesh. */
+    public static ReadView meshView() {
+        return MESH_VIEW.get();
+    }
+    /** The latest publication, which reads outside a mesh use. */
+    public static ReadView published() {
+        return publication;
+    }
+    /** Whether any light of the view can reach a cell. Without one, every sample of it is 0. */
+    public static boolean lit(ReadView view) {
+        return view.world != null && !view.fields.isEmpty();
+    }
+    /**
+     * {@link #sample(int, int, int)} for a view read once for several cells, which saves a thread-local lookup
+     * per cell. The view must be {@link #lit}, and mesh must say whether it came from {@link #meshView()}.
+     */
+    public static int sample(ReadView view, boolean mesh, int x, int y, int z) {
+        return mesh ? sampleMesh(view, view.world, x, y, z) : sampleCell(view, x, y, z);
+    }
+    /** {@link #brightness(int)} for a cell sampled from this view. */
+    public static int brightness(ReadView view, int cell) {
+        return DynamicLightField.brightness(cell, view.projected);
+    }
+    /** One published generation of lights. Callers outside this class only pass it back. */
+    public record ReadView(World world, Map<Integer, DynamicLightField> fields, boolean rgb, boolean projected,
         Map<Integer, DynamicLightRenderSource> sources, Map<Long, Nearby> nearby) {
 
         ReadView(World world, Map<Integer, DynamicLightField> fields, boolean rgb, boolean projected,
