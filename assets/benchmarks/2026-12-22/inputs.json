@@ -1,0 +1,48 @@
+{
+  "source_commit": "4e02c22dc6eecb897af38d4399c36ed4788f6264",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD Ryzen AI MAX+ 395 w/ Radeon 8060S",
+  "logical_processors": 32,
+  "java": "Temurin 25.0.5.1+2-LTS",
+  "jvm_heap": "-Xms4G -Xmx4G",
+  "collector": "G1",
+  "harness": "Lightbench 2.0.1",
+  "harness_commit": "db9c0eae53d19301228c4dbe30c2e017fb30ba3d",
+  "loader": "Cleanroom 0.7.20-alpha",
+  "pulsar": "0.8.1",
+  "alfheim": "1.7",
+  "red_core": "0.7.1",
+  "repetitions": 5,
+  "run_dates": {
+    "vanilla": [
+      "2026-12-21"
+    ],
+    "alfheim": [
+      "2026-12-21"
+    ],
+    "scalar": [
+      "2026-12-22"
+    ],
+    "rgb": [
+      "2026-12-22"
+    ]
+  },
+  "open_sky_pairs": {
+    "warmup": 5000,
+    "measured": 10000
+  },
+  "roof_pairs": {
+    "warmup": 2000,
+    "measured": 1000
+  },
+  "report_python": "3.13.18",
+  "report_matplotlib": "3.11.2",
+  "artifacts": {
+    "pulsar-0.8.1.jar": "82b3e96b0cab546d0d155b11b0c74bf6f265ecdbe54a2807b5b88822247291a5",
+    "Alfheim-1.7.jar": "8dcdc16c8906db85f85f0399bfbab6000df56b4373a21eab6890c21492e4b50d",
+    "!Red-Core-MC-1.8-1.12-0.7.1.jar": "9935912816062ca46a2ecd020d813ee2dde8e6b228daec068b465eb72ea51368",
+    "lightbench-2.0.1.jar": "da667ad000d46081ec4fe1358da27667af71be8c78c09edf92d2ef2d4a9d7bef",
+    "cleanroom-0.7.20-alpha-universal.jar": "98314e3a3ba62c8e52d75f00381dc717d9cf0a16e47a8ed487d5e59fcc4ca1cf",
+    "minecraft_server.1.12.2.jar": "fe1f9274e6dad9191bf6e6e8e36ee6ebc737f373603df0946aafcded0d53167e"
+  }
+}
