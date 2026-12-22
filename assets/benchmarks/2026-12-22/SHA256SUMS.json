@@ -1,0 +1,14 @@
+{
+  ".gitattributes": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da",
+  "block-updates.png": "08eff341fc1a9a914de41eede07971a0b4e0319c0f4e7b8d4a1256117cfd6c3d",
+  "block-updates.svg": "3b091340b2ed2b26e4013e112e6125c6e53e267509d135631c49811582a4747c",
+  "evidence-sha256.json": "231acf018ce75b36d77394e36ead3cfff47cb59a64020548b8f0a81ae6a57504",
+  "inputs.json": "ad61203ef3a2ccf03d4abd7827fd9534a9d85a0c448b2c7da88f77e53e137dd3",
+  "measurement-evidence.zip": "a2ee0d0b1347ea43398f3416d3ffe4310ab49d901b66d6fc4ecbe98cb3358b5d",
+  "per-run.csv": "e5be5dde1c3ccf4600b8c062b8a2833733d3eec0a5b5d9ff4c89ea2306b4ea05",
+  "pulsar-0.8.0-beta-control.csv": "8acf25de5bcfa1f4f707e69776ed9e851231ca75eac58a4d123a8a4038ddc949",
+  "results.md": "8ac00bbfafae1ba4072ac2fa2b0b363cec6804ca50604d401bb0e279e0b004c8",
+  "sky-updates.png": "c40c77d7ff6b23337aef17eb91358fcfd6856b32881f412616966becc57cb6cc",
+  "sky-updates.svg": "4dba337fa284e6c18ffb092fcd75b70d01f609001131762562089419f4246174",
+  "summary.json": "bfa0c197950884a05f4802e27f1c5b310af97772bf4286338eba4476bbe3d975"
+}
