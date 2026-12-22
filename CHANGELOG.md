@@ -5,30 +5,6 @@ All notable changes to Pulsar are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Added
-
-- RGB presets for 26 more mods, such as Astral Sorcery, Blood Magic, More Planets, Mystcraft, Sakura and TorchMaster (see the README).
-- RGB presets for lit blocks that supported mods were missing, such as Thermal Foundation's signalum and enderium, Twilight Forest's fire jets and Journey Into The Light's portals.
-- Luminous Forge fluids without a preset take their fluid's tint, such as Tinkers' Construct molten metals.
-
-### Changed
-
-- RGB: particles and block entities cost far less frame time, which grew in 0.8.0 with smooth block entity tints. Each tint looks its thread state up once instead of about 19 times and skips dynamic lights when none is loaded, and a frame reuses tints of the same block. Particles read it once per batch instead of once per particle.
-
-### Removed
-
-- Presets for block IDs that no release registers: Quark's per-color crystal panes, Railcraft's lantern and two TAIGA blocks.
-
-### Fixed
-
-- Depths Update 0.1.13 and later: light below Y=0 and above Y=255 again. These versions moved the height engine to Caves & Cliffs API, which Pulsar now reads, bundled or as its own mod and in either section order.
-- Depths Update and Caves & Cliffs API no longer override Pulsar's light reads and sky updates in taller worlds, which left light in empty sections dark and ran vanilla relighting.
-- RGB hues that did not match their blocks: Journey Into The Light's runes and obelisks, The Aurorian's lamps and crystals, TAIGA's dilithium, MIA's redstone lantern, Ender IO's cold fire and Unseen's farum lantern.
-- SpongeForge 7: servers no longer crash while loading worlds, which started in 0.7.6 ([#38](https://github.com/Sumire-Labs/Pulsar/issues/38)). Sponge replaces the vanilla mob spawner with its own, so Pulsar's check that keeps mobs from spawning in chunks whose light is not ready yet has no effect there.
-- RGB with Fancy Block Particles 2.4.1: breaking blocks no longer crashes the game ([#39](https://github.com/Sumire-Labs/Pulsar/issues/39)). Its 3D particles use 31 bytes per vertex, and Pulsar read past the end of the finished vertex buffer while tinting them.
-
 ## [0.8.0-beta] - 2026-12-21
 
 ### Added
