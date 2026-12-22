@@ -103,6 +103,14 @@ public class ScalarBlockEngine extends PulsarEngine {
 
     @Override
     protected void checkBlock(final int worldX, final int worldY, final int worldZ) {
+        this.checkBlock(worldX, worldY, worldZ, false);
+    }
+
+    /**
+     * @param changedBlock the block at this position changed. Only then may a brighter-or-equal result skip
+     *        the decrease; other rechecks keep it, since they may be repairing inconsistent light.
+     */
+    private void checkBlock(final int worldX, final int worldY, final int worldZ, final boolean changedBlock) {
         final int encodeOffset = this.coordinateOffset;
         final int currentLevel = this.getLightLevel(worldX, worldY, worldZ);
 
@@ -122,12 +130,40 @@ public class ScalarBlockEngine extends PulsarEngine {
                 | sidedFlag(info));
         }
 
+        if (changedBlock && emission >= currentLevel && (info & BLOCKS_OUTGOING_LIGHT) == 0) {
+            // Nothing can get darker: light that passed through this cell left it at most currentLevel, and
+            // the cell now sends out at least that on every face. Only light flowing into the cell is new.
+            this.reseedInto(worldX, worldY, worldZ, emission, encodeOffset);
+            return;
+        }
+
         // No sided flag on the decrease (upstream): the flag would mask
         // decrease directions with the NEW block's occlusion, but the light
         // being erased flowed through the OLD block.
         this.appendToDecreaseQueue(encodeCoords(worldX, worldZ, worldY, encodeOffset)
             | this.encodeQueueLevel(currentLevel)
             | (((long) ALL_DIRECTIONS_BITSET) << DIRECTION_SHIFT));
+    }
+
+    /**
+     * Queues each neighbour bright enough to raise this cell, propagating only into it. This replaces the
+     * level-zero decrease that used to re-seed them with all six directions.
+     */
+    private void reseedInto(final int worldX, final int worldY, final int worldZ, final int level,
+        final int encodeOffset) {
+        for (final AxisDirection direction : AXIS_DIRECTIONS) {
+            final int x = worldX + direction.x;
+            final int y = worldY + direction.y;
+            final int z = worldZ + direction.z;
+            final int neighbour = this.getLightLevel(x, y, z);
+            if (neighbour - 1 <= level) {
+                continue;
+            }
+            this.appendToIncreaseQueue(encodeCoords(x, z, y, encodeOffset)
+                | this.encodeQueueLevel(neighbour)
+                | ((1L << direction.oppositeOrdinal) << DIRECTION_SHIFT)
+                | FLAG_RECHECK_LEVEL | FLAG_HAS_SIDED_TRANSPARENT_BLOCKS);
+        }
     }
 
     @Override
@@ -178,7 +214,7 @@ public class ScalarBlockEngine extends PulsarEngine {
 
     @Override
     protected void propagateBlockChanges(final Chunk atChunk, final int blockX, final int blockY, final int blockZ) {
-        this.checkBlock(blockX, blockY, blockZ);
+        this.checkBlock(blockX, blockY, blockZ, true);
         this.performLightDecrease();
     }
 
@@ -197,7 +233,7 @@ public class ScalarBlockEngine extends PulsarEngine {
             final int worldX = (chunkX << 4) | (packed & 15);
             final int worldZ = (chunkZ << 4) | ((packed >> 4) & 15);
             this.lastPositionsProcessed++;
-            this.checkBlock(worldX, worldY, worldZ);
+            this.checkBlock(worldX, worldY, worldZ, true);
         }
         this.performLightDecrease();
     }

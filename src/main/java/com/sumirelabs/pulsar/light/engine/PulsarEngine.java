@@ -98,6 +98,11 @@ public abstract class PulsarEngine extends LightEngineCache {
     protected static final int MAX_QUEUE_SIZE = 1 << 20; // ~8MB per queue
     protected static final AxisDirection[][] OLD_CHECK_DIRECTIONS = new AxisDirection[1 << 6][];
     protected static final int ALL_DIRECTIONS_BITSET = (1 << 6) - 1;
+    /**
+     * Light info bits of blocks that may close some of their faces to outgoing light. A block change to one
+     * of these can darken cells behind a closed face, so it always needs the decrease pass.
+     */
+    protected static final int BLOCKS_OUTGOING_LIGHT = LightInfo.REGISTRY | LightInfo.DYNAMIC | LightInfo.SIDED;
 
     static {
         for (int i = 0; i < OLD_CHECK_DIRECTIONS.length; ++i) {

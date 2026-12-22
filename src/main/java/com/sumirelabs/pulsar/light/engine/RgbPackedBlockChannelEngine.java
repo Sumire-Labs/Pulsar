@@ -26,15 +26,42 @@ final class RgbPackedBlockChannelEngine extends PackedRgbChannelEngine {
     }
     @Override
     protected void checkBlock(int x, int y, int z) {
+        checkBlock(x, y, z, false);
+    }
+    /**
+     * @param changedBlock the block at this position changed. Only then may a brighter-or-equal result skip
+     *        the decrease; other rechecks keep it, since they may be repairing inconsistent light.
+     */
+    private void checkBlock(int x, int y, int z, boolean changedBlock) {
         int previous = getLightLevel(x, y, z);
         IBlockState state = getBlockState(x, y, z);
         int info = lightInfoAt(state, x, y, z), source = emission(state, x, y, z);
         setLightLevel(x, y, z, source);
         if (source != 0)
             appendToIncreaseQueue(entry(x, y, z, source, ALL_DIRECTIONS_BITSET, sided(info) | FLAG_WRITE_LEVEL));
+        if (changedBlock && !PackedRgbLight.anyComponentGreater(previous, source)
+            && (info & BLOCKS_OUTGOING_LIGHT) == 0) {
+            // No channel can get darker: light that passed through this cell left it at most the old value,
+            // and the cell now sends out at least that on every face. Only light flowing into it is new.
+            reseedInto(x, y, z, source);
+            return;
+        }
         // A zero old value is still useful: the decrease phase re-seeds adjacent sources
         // after an opaque block becomes transparent. Never mask this with the new faces.
         appendToDecreaseQueue(entry(x, y, z, previous, ALL_DIRECTIONS_BITSET, 0));
+    }
+    /** Queues each neighbour bright enough to raise this cell in some channel, propagating only into it. */
+    private void reseedInto(int x, int y, int z, int level) {
+        for (AxisDirection direction : AXIS_DIRECTIONS) {
+            int nx = x + direction.x, ny = y + direction.y, nz = z + direction.z, idx = section(nx, ny, nz);
+            if (idx < 0 || idx >= nibbleCache.length || nibbleCache[idx] == null)
+                continue;
+            int neighbour = getLightLevel(idx, cell(nx, ny, nz));
+            if (!PackedRgbLight.anyComponentGreater(PackedRgbLight.packedSubRGB(neighbour, MIN_ABSORPTION), level))
+                continue;
+            appendToIncreaseQueue(entry(nx, ny, nz, neighbour, 1L << direction.oppositeOrdinal,
+                FLAG_RECHECK_LEVEL | FLAG_HAS_SIDED_TRANSPARENT_BLOCKS));
+        }
     }
     @Override
     protected int calculateLightValue(int x, int y, int z, int expect) {
@@ -68,7 +95,7 @@ final class RgbPackedBlockChannelEngine extends PackedRgbChannelEngine {
     }
     @Override
     protected void propagateBlockChanges(Chunk chunk, int x, int y, int z) {
-        checkBlock(x, y, z);
+        checkBlock(x, y, z, true);
         performLightDecrease();
     }
     @Override
@@ -79,7 +106,7 @@ final class RgbPackedBlockChannelEngine extends PackedRgbChannelEngine {
             if (!heightContext.containsBlockY(y))
                 continue;
             ++lastPositionsProcessed;
-            checkBlock((cx << 4) | packed & 15, y, (cz << 4) | packed >> 4 & 15);
+            checkBlock((cx << 4) | packed & 15, y, (cz << 4) | packed >> 4 & 15, true);
         }
         performLightDecrease();
     }

@@ -98,11 +98,28 @@ public final class ReferenceLightProbe {
                         f.compare("edit=" + i);
                         comparisons++;
                     }
+                    // Walls set and broken beside the sources. Breaking one leaves a dark cell that only
+                    // its lit neighbours can fill.
+                    int[][] walls = {{13, 8, 15}, {14, 9, 15}, {19, 8, 15}};
+                    for (int[] wall : walls)
+                        for (Kind value : new Kind[]{Kind.STONE, Kind.AIR}) {
+                            f.change(wall[0], wall[1], wall[2], value);
+                            f.compare("wall " + value + " at=" + Arrays.toString(wall));
+                            comparisons++;
+                        }
                     // A strong source lights a weak one through the cell between them: 15 > 14 > 13 > 12.
                     for (int x = 20; x <= 23; x++)
                         f.change(x, 8, 25, x == 20 ? Kind.STRONG : x == 23 ? Kind.WEAK : Kind.AIR);
                     f.change(23, 9, 25, Kind.AIR);
                     f.compare("batch setup");
+                    comparisons++;
+                    // In one batch, the middle cell turns to water and a second strong source lands on the weak
+                    // one. The decrease clears the weak source, whose light must not overwrite the new 14.
+                    f.change(new int[][]{{22, 8, 25}, {23, 9, 25}}, new Kind[]{Kind.WATER, Kind.STRONG});
+                    f.compare("batch");
+                    comparisons++;
+                    f.change(new int[][]{{22, 8, 25}, {23, 9, 25}}, new Kind[]{Kind.AIR, Kind.AIR});
+                    f.compare("batch undo");
                     comparisons++;
                     // A recheck always decreases first. It clears the weak source, whose own light must not
                     // overwrite the 14 the new strong source between them gives it.
@@ -122,6 +139,17 @@ public final class ReferenceLightProbe {
                     f.change(24, 4, 26, Kind.AIR);
                     f.compare("blue gate removal");
                     comparisons++;
+                    // Edits inside lit air: sources brighter or dimmer than the light already there, and
+                    // transparent or opaque blocks placed and broken next to it.
+                    Random random = new Random(seed * 31L + kind);
+                    Kind[] placed = {Kind.STRONG, Kind.WEAK, Kind.AIR, Kind.STONE, Kind.GLASS, Kind.RED_GLASS,
+                        Kind.WATER, Kind.AIR};
+                    for (int i = 0; i < 12; i++) {
+                        int x = 10 + random.nextInt(12), y = 4 + random.nextInt(8), z = 10 + random.nextInt(12);
+                        f.change(x, y, z, placed[random.nextInt(placed.length)]);
+                        f.compare("lit edit=" + i + " at=" + x + "," + y + "," + z);
+                        comparisons++;
+                    }
                 }
         System.out.println("REFERENCE_LIGHT_PASS comparisons=" + comparisons + " cellsPerComparison=" + SIZE);
     }
@@ -365,9 +393,16 @@ public final class ReferenceLightProbe {
                 if (level != 0)
                     seed(x, y, z, level, false);
                 seed(x, y, z, previous, true);
-            } else
+                engine.performLightDecrease();
+            } else if (sky) {
                 engine.checkBlock(x + origin, bottom + y, z + origin);
-            engine.performLightDecrease();
+                engine.performLightDecrease();
+            } else {
+                // The block-change path, as the light queue runs it. It may skip the decrease.
+                int wx = x + origin, wy = bottom + y, wz = z + origin;
+                engine.processBlockPositionChanges(null, wx >> 4, wz >> 4,
+                    new it.unimi.dsi.fastutil.ints.IntOpenHashSet(new int[]{wx & 15 | (wz & 15) << 4 | wy << 8}));
+            }
         }
         /** Changes a cell through the recheck path, which always runs the decrease. */
         void recheck(int x, int y, int z, Kind value) {
