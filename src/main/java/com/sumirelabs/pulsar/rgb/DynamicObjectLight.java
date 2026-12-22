@@ -60,6 +60,10 @@ public final class DynamicObjectLight {
     public static Sample current() {
         return DynamicLightClient.inMesh() ? null : CURRENT.get();
     }
+    /** {@link #current()} for a caller that already knows it is not building a mesh. */
+    static Sample currentOutsideMesh() {
+        return CURRENT.get();
+    }
     public static Scope begin(Entity entity, float partial) {
         // Paintings and other per-vertex renderers must retain their spatial sampling.
         if (!(entity instanceof EntityLivingBase) && !(entity instanceof EntityItem))

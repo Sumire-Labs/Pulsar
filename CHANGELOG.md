@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - RGB presets for lit blocks that supported mods were missing, such as Thermal Foundation's signalum and enderium, Twilight Forest's fire jets and Journey Into The Light's portals.
 - Luminous Forge fluids without a preset take their fluid's tint, such as Tinkers' Construct molten metals.
 
+### Changed
+
+- RGB: particles and block entities cost far less frame time, which grew in 0.8.0 with smooth block entity tints. Each tint looks its thread state up once instead of about 19 times and skips dynamic lights when none is loaded, and a frame reuses tints of the same block.
+
 ### Removed
 
 - Presets for block IDs that no release registers: Quark's per-color crystal panes, Railcraft's lantern and two TAIGA blocks.

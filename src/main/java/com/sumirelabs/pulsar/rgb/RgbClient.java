@@ -52,9 +52,8 @@ public final class RgbClient {
     }
     private static final ThreadLocal<MeshViews> MESH_VIEWS = new ThreadLocal<>();
 
+    /** The chunk-view cache of the mesh this thread is building. Call only while building one. */
     private static MeshViews meshViews() {
-        if (!com.sumirelabs.pulsar.dynamic.DynamicLightClient.inMesh())
-            return null;
         MeshViews cache = MESH_VIEWS.get();
         if (cache == null) {
             cache = new MeshViews();
@@ -351,12 +350,25 @@ public final class RgbClient {
     public static int tintAbgr(int color, double x, double y, double z, float[] surfaceLight) {
         if (!active() && !skyActive)
             return color;
+        // Read each thread-local once. A tint looks at eight cells, and particles and block entities take
+        // thousands of tints a frame on the client thread, where these lookups are slow in large packs.
+        var meshView = com.sumirelabs.pulsar.dynamic.DynamicLightClient.meshView();
+        boolean mesh = meshView != null;
+        var dynamicView = mesh ? meshView : com.sumirelabs.pulsar.dynamic.DynamicLightClient.published();
+        var objectLight = mesh ? null : DynamicObjectLight.currentOutsideMesh();
+        int bx = (int) Math.floor(x - .5), by = (int) Math.floor(y - .5), bz = (int) Math.floor(z - .5);
+        // Without object or surface light, a white tint depends only on the eight cells. The client thread
+        // takes the same ones many times a frame: block entities share corners and particles share blocks.
+        int frameSlot = !mesh && color == 0xFFFFFFFF && objectLight == null && surfaceLight == null
+            && RgbFrameTints.owns() ? RgbFrameTints.find(bx, by, bz) : RgbFrameTints.NONE;
+        if (frameSlot >= 0)
+            return RgbFrameTints.value(frameSlot);
         float r = 0, g = 0, b = 0, canonical = 0;
         int sky = 0, sr = 0, sg = 0, sb = 0;
-        var objectLight = DynamicObjectLight.current();
         boolean found = false;
-        int bx = (int) Math.floor(x - .5), by = (int) Math.floor(y - .5), bz = (int) Math.floor(z - .5);
-        MeshViews cache = meshViews();
+        boolean dynamicLit = objectLight == null && surfaceLight == null
+            && com.sumirelabs.pulsar.dynamic.DynamicLightClient.lit(dynamicView);
+        MeshViews cache = mesh ? meshViews() : null;
         long previousKey = 0;
         View previousView = null;
         boolean havePrevious = false;
@@ -378,8 +390,8 @@ public final class RgbClient {
                     found = true;
                 for (int dy = 0; dy < 2; dy++) {
                     int yy = by + dy;
-                    int dynamic = objectLight == null && surfaceLight == null
-                        ? com.sumirelabs.pulsar.dynamic.DynamicLightClient.sample(xx, yy, zz)
+                    int dynamic = dynamicLit
+                        ? com.sumirelabs.pulsar.dynamic.DynamicLightClient.sample(dynamicView, mesh, xx, yy, zz)
                         : 0;
                     if (dynamic != 0) {
                         found = true;
@@ -387,7 +399,7 @@ public final class RgbClient {
                         g = Math.max(g, RgbLight.channel(dynamic, 1));
                         b = Math.max(b, RgbLight.channel(dynamic, 2));
                         canonical = Math.max(canonical,
-                            com.sumirelabs.pulsar.dynamic.DynamicLightClient.brightness(dynamic));
+                            com.sumirelabs.pulsar.dynamic.DynamicLightClient.brightness(dynamicView, dynamic));
                     }
                     if (view == null)
                         continue;
@@ -431,10 +443,13 @@ public final class RgbClient {
                 com.sumirelabs.pulsar.dynamic.DynamicLightClient.surfaceBrightness(surfaceLight));
             found |= canonical > 0;
         }
-        if (!found)
-            return color;
-        return RgbAmbientFloor.preserve(color,
-            RgbTintBlendMode.current.tintAbgr(color, r, g, b, canonical, sr, sg, sb, sky, skyScale), canonical, sky);
+        int tint = !found ? color
+            : RgbAmbientFloor.preserve(color,
+                RgbTintBlendMode.current.tintAbgr(color, r, g, b, canonical, sr, sg, sb, sky, skyScale), canonical,
+                sky);
+        if (frameSlot != RgbFrameTints.NONE)
+            RgbFrameTints.put(frameSlot, bx, by, bz, tint);
+        return tint;
     }
     public static int modulate(int color, int r, int g, int b, float sky) {
         return modulate(color, r, g, b, sky, Math.max(r, Math.max(g, b)));
