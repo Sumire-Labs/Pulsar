@@ -212,5 +212,32 @@ class RgbDrawStateTest {
         assertEquals(100, Byte.toUnsignedInt(b.getByteBuffer().get(at + 1)));
         s.pop(token);
     }
+    @Test
+    void finishedBuffersWithoutWholeIntVerticesAreTintedToTheirLastVertex() {
+        // Fancy Block Particles 2.4.1 draws its cubes without NORMAL_3B's padding byte, 31 bytes per vertex, and
+        // finishDrawing limits the buffer to whole ints per vertex, short of the last vertices (issue #39).
+        var f = new VertexFormat().addElement(DefaultVertexFormats.POSITION_3F)
+            .addElement(DefaultVertexFormats.TEX_2F).addElement(DefaultVertexFormats.COLOR_4UB)
+            .addElement(DefaultVertexFormats.TEX_2S).addElement(DefaultVertexFormats.NORMAL_3B);
+        var b = new BufferBuilder(256);
+        b.begin(7, f);
+        for (int v = 0; v < 24; v++)
+            b.pos(v, 0, 0).tex(0, 0).color(100, 200, 150, 77).lightmap(112, 0).normal(0, 1, 0).endVertex();
+        b.finishDrawing();
+        int limit = b.getByteBuffer().limit();
+        var s = new RgbDrawState();
+        s.lightmap = true;
+        int token = s.push(new Object(), RED_GREEN, false, false);
+        RgbVertexTint.apply(b, new Tags(), 0, 1, s);
+        s.pop(token);
+        assertEquals(limit, b.getByteBuffer().limit());
+        var bytes = b.getByteBuffer().duplicate();
+        bytes.limit(bytes.capacity());
+        int last = 23 * f.getSize() + f.getColorOffset();
+        assertEquals(100, Byte.toUnsignedInt(bytes.get(last)));
+        assertEquals(100, Byte.toUnsignedInt(bytes.get(last + 1)));
+        assertEquals(0, Byte.toUnsignedInt(bytes.get(last + 2)));
+        assertEquals(77, Byte.toUnsignedInt(bytes.get(last + 3)));
+    }
 
 }
