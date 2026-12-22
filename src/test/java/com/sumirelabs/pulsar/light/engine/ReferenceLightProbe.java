@@ -98,6 +98,20 @@ public final class ReferenceLightProbe {
                         f.compare("edit=" + i);
                         comparisons++;
                     }
+                    // A strong source lights a weak one through the cell between them: 15 > 14 > 13 > 12.
+                    for (int x = 20; x <= 23; x++)
+                        f.change(x, 8, 25, x == 20 ? Kind.STRONG : x == 23 ? Kind.WEAK : Kind.AIR);
+                    f.change(23, 9, 25, Kind.AIR);
+                    f.compare("batch setup");
+                    comparisons++;
+                    // A recheck always decreases first. It clears the weak source, whose own light must not
+                    // overwrite the 14 the new strong source between them gives it.
+                    f.recheck(22, 8, 25, Kind.STRONG);
+                    f.compare("recheck source");
+                    comparisons++;
+                    f.recheck(22, 8, 25, Kind.AIR);
+                    f.compare("recheck undo");
+                    comparisons++;
                 }
         System.out.println("REFERENCE_LIGHT_PASS comparisons=" + comparisons + " cellsPerComparison=" + SIZE);
     }
@@ -343,6 +357,17 @@ public final class ReferenceLightProbe {
                 seed(x, y, z, previous, true);
             } else
                 engine.checkBlock(x + origin, bottom + y, z + origin);
+            engine.performLightDecrease();
+        }
+        /** Changes a cell through the recheck path, which always runs the decrease. */
+        void recheck(int x, int y, int z, Kind value) {
+            if (sky) {
+                change(x, y, z, value);
+                return;
+            }
+            put(x, y, z, value);
+            engine.resetTaskState();
+            engine.checkBlock(x + origin, bottom + y, z + origin);
             engine.performLightDecrease();
         }
         void compare(String phase) {
