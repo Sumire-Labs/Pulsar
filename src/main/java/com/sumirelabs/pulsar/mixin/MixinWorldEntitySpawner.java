@@ -34,15 +34,20 @@ import net.minecraft.world.chunk.Chunk;
  * <p>Without this, mobs may spawn during the brief window where a chunk has
  * been registered with Pulsar but its initial light pass hasn't run yet,
  * causing peaceful mobs to appear in caves and similar artefacts.
+ *
+ * <p>SpongeForge replaces {@code findChunksForSpawning} with an {@code @Overwrite} at the default priority and
+ * spawns from its own candidates, so this filter has nothing to remove there. Mixin rejects an injection at an
+ * INVOKE in a method another mixin replaced unless the injecting mixin has the higher priority, hence 1001.
  */
-@Mixin(WorldEntitySpawner.class)
+@Mixin(value = WorldEntitySpawner.class, priority = 1001)
 public abstract class MixinWorldEntitySpawner {
 
     @Shadow
     @Final private Set<ChunkPos> eligibleChunksForSpawning;
 
-    // Vanilla clears and rebuilds the candidate set before looking up the spawn point.
-    @Inject(method = "findChunksForSpawning", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/WorldServer;getSpawnPoint()Lnet/minecraft/util/math/BlockPos;"))
+    // Vanilla clears and rebuilds the candidate set before looking up the spawn point. A replacement
+    // without that lookup only loses this filter.
+    @Inject(method = "findChunksForSpawning", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/WorldServer;getSpawnPoint()Lnet/minecraft/util/math/BlockPos;"), require = 0)
     private void pulsar$skipPendingLightChunks(final WorldServer worldServerIn,
         final boolean spawnHostileMobs,
         final boolean spawnPeacefulMobs,

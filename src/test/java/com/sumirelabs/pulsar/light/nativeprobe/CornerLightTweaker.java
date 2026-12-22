@@ -129,6 +129,15 @@ public final class CornerLightTweaker implements ITweaker {
                 Mixins.addConfiguration("pulsar-region-audit.mixins.json");
             return;
         }
+        if (Boolean.getBoolean("pulsar.spongeSpawner")) {
+            boolean first = Boolean.getBoolean("pulsar.spongeSpawner.first");
+            if (first)
+                Mixins.addConfiguration("pulsar-sponge-spawner-test.mixins.json");
+            Mixins.addConfiguration("pulsar-spawner-test.mixins.json");
+            if (!first)
+                Mixins.addConfiguration("pulsar-sponge-spawner-test.mixins.json");
+            return;
+        }
         if (Boolean.getBoolean("issue24.packet")) {
             boolean sponge = Boolean.getBoolean("issue24.sponge");
             boolean first = Boolean.getBoolean("issue24.spongeFirst");
@@ -175,6 +184,8 @@ public final class CornerLightTweaker implements ITweaker {
             return "com.sumirelabs.pulsar.light.SkyBatchProbe";
         if (Boolean.getBoolean("pulsar.region"))
             return "com.sumirelabs.pulsar.light.RegionExclusionProbe";
+        if (Boolean.getBoolean("pulsar.spongeSpawner"))
+            return "com.sumirelabs.pulsar.light.SpongeSpawnerProbe";
         if (Boolean.getBoolean("issue24.packet"))
             return "com.sumirelabs.pulsar.light.nativeprobe.PacketLightProbe";
         return "com.sumirelabs.pulsar.light.nativeprobe.CornerLightProbe";
