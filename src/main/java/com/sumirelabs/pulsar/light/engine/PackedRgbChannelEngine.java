@@ -244,10 +244,14 @@ abstract class PackedRgbChannelEngine extends PulsarEngine {
                 if (kept != current)
                     rgb.writeChanged(idx, local, kept);
                 int source = keptMask == PackedRgbLight.ALL_CHANNELS ? 0 : decreaseSource(state, air, nx, ny, nz);
-                int seed = PackedRgbLight.packedMax(kept, source);
-                if (seed != 0)
-                    appendToIncreaseQueue(entry(nx, ny, nz, seed, ALL_DIRECTIONS_BITSET,
-                        sided(info) | (seed == kept ? FLAG_RECHECK_LEVEL : FLAG_WRITE_LEVEL)));
+                // A write carries the cell's own light only. A later visit of this pass may still clear a kept
+                // channel, and a write of it would bring that stale light back.
+                if (PackedRgbLight.anyComponentGreater(source, kept))
+                    appendToIncreaseQueue(entry(nx, ny, nz, source, ALL_DIRECTIONS_BITSET,
+                        sided(info) | FLAG_WRITE_LEVEL));
+                else if (kept != 0)
+                    appendToIncreaseQueue(entry(nx, ny, nz, kept, ALL_DIRECTIONS_BITSET,
+                        sided(info) | FLAG_RECHECK_LEVEL));
                 int decrease = target & ~keptMask & PackedRgbLight.channelPresenceMask(current);
                 if (decrease != 0) {
                     if (length >= queue.length) {

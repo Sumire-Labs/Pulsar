@@ -112,6 +112,16 @@ public final class ReferenceLightProbe {
                     f.recheck(22, 8, 25, Kind.AIR);
                     f.compare("recheck undo");
                     comparisons++;
+                    // A weak source two cells from a strong one, behind blue glass that passes only blue. Red
+                    // reaches it around the glass. Removing the strong source clears the weak one's blue first
+                    // and its red later. Re-seeding the weak one after the first visit must not bring the red back.
+                    f.change(new int[][]{{24, 4, 26}, {25, 4, 26}, {26, 4, 26}, {24, 4, 27}, {25, 4, 27}, {26, 4, 27}},
+                        new Kind[]{Kind.STRONG, Kind.BLUE_GLASS, Kind.WEAK, Kind.AIR, Kind.AIR, Kind.AIR});
+                    f.compare("blue gate setup");
+                    comparisons++;
+                    f.change(24, 4, 26, Kind.AIR);
+                    f.compare("blue gate removal");
+                    comparisons++;
                 }
         System.out.println("REFERENCE_LIGHT_PASS comparisons=" + comparisons + " cellsPerComparison=" + SIZE);
     }
@@ -369,6 +379,24 @@ public final class ReferenceLightProbe {
             engine.resetTaskState();
             engine.checkBlock(x + origin, bottom + y, z + origin);
             engine.performLightDecrease();
+        }
+        /** Changes cells of one chunk in one block-change batch, or one by one for sky light. */
+        void change(int[][] positions, Kind[] values) {
+            if (sky) {
+                for (int i = 0; i < positions.length; i++)
+                    change(positions[i][0], positions[i][1], positions[i][2], values[i]);
+                return;
+            }
+            var packed = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+            int chunkX = (positions[0][0] + origin) >> 4, chunkZ = (positions[0][2] + origin) >> 4;
+            for (int i = 0; i < positions.length; i++) {
+                int[] p = positions[i];
+                put(p[0], p[1], p[2], values[i]);
+                int wx = p[0] + origin, wy = bottom + p[1], wz = p[2] + origin;
+                packed.add(wx & 15 | (wz & 15) << 4 | wy << 8);
+            }
+            engine.resetTaskState();
+            engine.processBlockPositionChanges(null, chunkX, chunkZ, packed);
         }
         void compare(String phase) {
             if (engine.wasQueueOverflowed())
