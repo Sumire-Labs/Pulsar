@@ -5,6 +5,32 @@ All notable changes to Pulsar are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1-release] - 2026-12-22
+
+### Features
+
+- **rgb**: Add presets for Wild Caves 4's glowing mushrooms ([`d442449`](https://github.com/Sumire-Labs/Pulsar/commit/d4424493d5ae99dea6e80d70d687d11fd27db568))
+- **rgb**: Fill preset gaps found by auditing a 244-mod pack ([`c342bfc`](https://github.com/Sumire-Labs/Pulsar/commit/c342bfc297ea8f91be85c54a3c2a8fb02a0ccccf))
+
+### Bug Fixes
+
+- **rgb**: Keep empty sky sections NULL when installing the RGB maximum ([`f5603f8`](https://github.com/Sumire-Labs/Pulsar/commit/f5603f84c8cc7b33d5dfd584764828958bd5744a))
+- **compat**: Read world height from Caves & Cliffs API ([`e5fc5a6`](https://github.com/Sumire-Labs/Pulsar/commit/e5fc5a6e4b629e3f164ce11f94079642e60c9fb2))
+- **compat**: Keep Pulsar's chunk light hooks ahead of height mods ([`ba693f9`](https://github.com/Sumire-Labs/Pulsar/commit/ba693f93fea4f1b6f31270779025aa6c9fd21f98))
+- **light**: Keep brighter light when a decrease re-seeds an emitter ([`6be0987`](https://github.com/Sumire-Labs/Pulsar/commit/6be09878e85bd9e393f4da2545488c77a965d878))
+- **rgb**: Stop packed decreases from writing cleared light back ([`76e9917`](https://github.com/Sumire-Labs/Pulsar/commit/76e99171fce386fc9dddf704346fd3e8e439e0b4))
+- **compat**: Load the spawn filter beside SpongeForge's spawner ([`34c7e6f`](https://github.com/Sumire-Labs/Pulsar/commit/34c7e6f46ba123b43cf39287007d3c1998e6bc95))
+- **rgb**: Stop the vertex tint from reading past finished buffers ([`14ee921`](https://github.com/Sumire-Labs/Pulsar/commit/14ee921012ae8550cfcdc4302a8f0f65707ad7f4))
+
+### Performance
+
+- **light**: Skip the decrease when a block change cannot darken ([`99a5df2`](https://github.com/Sumire-Labs/Pulsar/commit/99a5df2cbdd4f5a345e54786957395db8a65fd96))
+- **rgb**: Cut client-thread tint cost for particles and block entities ([`2fbd700`](https://github.com/Sumire-Labs/Pulsar/commit/2fbd70004f81d61a491d01c8cf47559a32a75bcc))
+- **rgb**: Read particle draw state once per batch ([`61030f5`](https://github.com/Sumire-Labs/Pulsar/commit/61030f54b45365e6a196114c074c608ae8d39a87))
+
+**Full Changelog**: https://github.com/Sumire-Labs/Pulsar/compare/0.8.0-beta...0.8.1-release
+
+
 ## [0.8.0-beta] - 2026-12-21
 
 ### Added
