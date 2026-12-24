@@ -81,6 +81,8 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void clientLightBlockChanged(World world, int x, int y, int z) {
         com.sumirelabs.pulsar.dynamic.DynamicLightClient.blockChanged(world, x, y, z);
+        if (com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled())
+            com.sumirelabs.pulsar.rgb.RgbClient.blockChanged(world, x, y, z);
     }
 
     @Override
@@ -123,6 +125,19 @@ public class ClientProxy extends CommonProxy {
         }
         if (com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled())
             com.sumirelabs.pulsar.rgb.RgbClient.tick();
+    }
+
+    /** A frame draws the blocks of every packet handled before it, but only some frames have a tick before them. */
+    @SubscribeEvent
+    public void onRenderTick(final TickEvent.RenderTickEvent event) {
+        final World world = Minecraft.getMinecraft().world;
+        if (event.phase != TickEvent.Phase.START || world == null)
+            return;
+        final WorldLightManager mgr = ((PulsarWorld) world).pulsar$getLightManager();
+        if (mgr != null)
+            mgr.processClientEdits();
+        if (com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled())
+            com.sumirelabs.pulsar.rgb.RgbClient.lightOpenedCells();
     }
 
 }

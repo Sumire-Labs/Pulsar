@@ -39,6 +39,8 @@ public final class RgbSnapshot {
     private final byte[][][] data;
     private final byte[][] canonical;
     private final boolean maxProjection;
+    // On a client, what the server sent under a prediction; null in every other snapshot.
+    private final RgbSnapshot server;
 
     /** Read-only section views retain only their own immutable planes, not older whole-chunk snapshots. */
     ShaderSection shaderSection(int sectionY, ShaderSection previous) {
@@ -104,7 +106,12 @@ public final class RgbSnapshot {
     }
     private RgbSnapshot(int minSection, long revision, byte[][][] data, byte[][] canonical, boolean copy,
         boolean maxProjection) {
+        this(minSection, revision, data, canonical, copy, maxProjection, null);
+    }
+    private RgbSnapshot(int minSection, long revision, byte[][][] data, byte[][] canonical, boolean copy,
+        boolean maxProjection, RgbSnapshot server) {
         this.maxProjection = maxProjection;
+        this.server = server;
         if (data.length != 3 || data[0].length != data[1].length || data[0].length != data[2].length
             || data[0].length > 4098)
             throw new IllegalArgumentException("Invalid RGB section count");
@@ -400,27 +407,52 @@ public final class RgbSnapshot {
     public byte[] section(int c, int s) {
         return data[c][s] == null ? null : data[c][s].clone();
     }
-    /** A copy that differs in one cell and shares every other plane. The revision is kept, so the next
-     * snapshot from the server still replaces it. */
-    RgbSnapshot withCell(int x, int y, int z, int rgb, int level) {
-        int s = (y >> 4) - minSection;
-        if (s < 0 || s >= sectionCount())
-            return this;
-        int index = (x & 15) | (z & 15) << 4 | (y & 15) << 8;
-        byte[][][] planes = new byte[3][][];
-        for (int c = 0; c < 3; c++) {
-            planes[c] = data[c].clone();
-            planes[c][s] = withNibble(data[c][s], index, rgb >> ((2 - c) << 2) & 15);
-        }
-        byte[][] levels = canonical.clone();
-        levels[s] = withNibble(canonical[s], index, level);
-        return new RgbSnapshot(minSection, revision, planes, levels, false, maxProjection);
+    /** The light of a cell as four levels, one in each byte: brightness, red, green and blue. */
+    int levels(int x, int y, int z) {
+        return canonical(x, y, z) << 24 | PackedRgbLight.fromCompact(get(x, y, z));
     }
-    private static byte[] withNibble(byte[] plane, int index, int value) {
-        byte[] copy = plane == null ? new byte[2048] : plane.clone();
-        int shift = (index & 1) << 2;
-        copy[index >> 1] = (byte) (copy[index >> 1] & ~(15 << shift) | value << shift);
-        return copy;
+    /** The snapshot the server sent, without the cells a client lit ahead of it. */
+    RgbSnapshot fromServer() {
+        return server == null ? this : server;
+    }
+    /** Cells of a chunk that a client lights ahead of the server. */
+    static final class Prediction {
+
+        private final RgbSnapshot server;
+        private byte[][][] planes;
+
+        private Prediction(RgbSnapshot server) {
+            this.server = server;
+        }
+        /** For the server's light under the snapshot drawn now; null without one. */
+        static Prediction of(RgbSnapshot drawn) {
+            return drawn == null ? null : new Prediction(drawn.fromServer());
+        }
+        void set(int x, int y, int z, int levels) {
+            int s = (y >> 4) - server.minSection;
+            if (s < 0 || s >= server.sectionCount())
+                return;
+            if (planes == null)
+                planes = new byte[][][]{server.data[0].clone(), server.data[1].clone(), server.data[2].clone(),
+                    server.canonical.clone()};
+            int index = (x & 15) | (z & 15) << 4 | (y & 15) << 8, shift = (index & 1) << 2;
+            for (int c = 0; c < 4; c++) {
+                byte[] sent = c == 3 ? server.canonical[s] : server.data[c][s];
+                if (planes[c][s] == sent)
+                    planes[c][s] = sent == null ? new byte[2048] : sent.clone();
+                byte[] plane = planes[c][s];
+                int level = levels >>> (c == 3 ? 24 : 16 - 8 * c) & 15;
+                plane[index >> 1] = (byte) (plane[index >> 1] & ~(15 << shift) | level << shift);
+            }
+        }
+        /** Shares every plane without such a cell. It keeps the revision, so the server's next one replaces it. */
+        RgbSnapshot snapshot() {
+            return planes == null
+                ? server
+                : new RgbSnapshot(server.minSection, server.revision, new byte[][][]{planes[0], planes[1], planes[2]},
+                    planes[3], false, false, server);
+        }
+
     }
     public int get(int x, int y, int z) {
         int s = (y >> 4) - minSection;

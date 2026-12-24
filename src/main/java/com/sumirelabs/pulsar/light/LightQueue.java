@@ -463,6 +463,11 @@ public final class LightQueue {
         return null;
     }
 
+    /** Whether block changes may be waiting; an entry can outlive its task until the next drain. */
+    synchronized boolean hasBlockChanges() {
+        return !this.blockChangeKeys.isEmpty();
+    }
+
     /**
      * Check whether any queued task has initial lighting work. Used for
      * priority preemption — lets initial light tasks interrupt long-running

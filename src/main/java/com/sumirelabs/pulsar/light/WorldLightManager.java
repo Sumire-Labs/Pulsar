@@ -63,6 +63,7 @@ public final class WorldLightManager {
     private final ReentrantReadWriteLock lightingGate = new ReentrantReadWriteLock();
 
     private boolean blockFirstClientTick;
+    private long clientBudgetLeft; // What the last client tick left of its light budget.
     private final ClientRenderUpdates<Chunk> clientRenderUpdates = new ClientRenderUpdates<>();
 
     private final World world;
@@ -433,7 +434,26 @@ public final class WorldLightManager {
         this.recoverFailedLight();
         final long started = System.nanoTime();
         final long budget = Math.max(1, Math.min(10, PulsarConfig.features.clientLightBudgetMs)) * 1_000_000L;
-        final long deadline = started + budget;
+        this.processClientLight(started + budget);
+        if (PulsarConfig.debug.enableDebugStats) {
+            this.stats.recordClientDrain(System.nanoTime() - started, budget);
+        }
+        final int skySize = this.skyQueue != null ? this.skyQueue.size() : 0;
+        final int blockSize = this.blockQueue != null ? this.blockQueue.size() : 0;
+        this.stats.tick(skySize, blockSize);
+    }
+
+    /**
+     * Lights the blocks that packets changed since the last client tick, before a frame draws them. Not every frame
+     * has a tick. This spends what that tick left of its budget.
+     */
+    public void processClientEdits() {
+        if (this.clientBudgetLeft > 0L && (this.skyQueue != null && this.skyQueue.hasBlockChanges()
+            || this.blockQueue != null && this.blockQueue.hasBlockChanges()))
+            this.processClientLight(System.nanoTime() + this.clientBudgetLeft);
+    }
+
+    private void processClientLight(final long deadline) {
         // Give carried notifications a turn before propagation can consume the
         // whole budget again. Newly published ranges share the same deadline.
         int renderMarks = this.drainClientRenderUpdates(deadline);
@@ -451,12 +471,7 @@ public final class WorldLightManager {
         renderMarks += this.drainClientRenderUpdates(deadline);
         if (LightStats.enabled)
             LightStats.engineRenderMarks += renderMarks;
-        if (PulsarConfig.debug.enableDebugStats) {
-            this.stats.recordClientDrain(System.nanoTime() - started, budget);
-        }
-        final int skySize = this.skyQueue != null ? this.skyQueue.size() : 0;
-        final int blockSize = this.blockQueue != null ? this.blockQueue.size() : 0;
-        this.stats.tick(skySize, blockSize);
+        this.clientBudgetLeft = deadline - System.nanoTime();
     }
 
     private int drainClientRenderUpdates(final long deadline) {
