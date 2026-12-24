@@ -60,6 +60,7 @@ class PacketMixinCompatibilityTest {
             assertEquals(0, child.exitValue(), mode + "\n" + output);
             assertTrue(output.contains("PACKET_LIGHT_PASS cases=12 sponge=" + sponge), output);
             assertTrue(output.contains("PACKET_SCALAR_SEAMS_PASS cases=2"), output);
+            assertTrue(output.contains("BLOCK_EVENT_ORDER_PASS"), output);
             if (mode.equals("vanilla")) {
                 assertTrue(output.contains("CANONICAL_HANDSHAKE_PASS"), output);
                 assertTrue(output.contains("CANONICAL_INITIAL_SYNC_PASS coordinates=49 packets=2"), output);
