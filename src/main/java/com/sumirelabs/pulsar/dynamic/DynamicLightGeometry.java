@@ -4,8 +4,10 @@ import java.util.Arrays;
 
 import com.sumirelabs.pulsar.api.*;
 import com.sumirelabs.pulsar.compat.FluidLightBridge;
+import com.sumirelabs.pulsar.light.StoredBlockStates;
 import com.sumirelabs.pulsar.light.engine.LightInfo;
 import com.sumirelabs.pulsar.rgb.RgbLightAccess;
+import com.sumirelabs.pulsar.rgb.RgbPaletteOverrides;
 import com.sumirelabs.pulsar.rgb.RgbSettings;
 import com.sumirelabs.pulsar.util.WorldUtil;
 
@@ -16,6 +18,8 @@ import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 /** Samples mod callbacks on the world thread; workers receive only primitive arrays. */
 final class DynamicLightGeometry {
@@ -23,10 +27,17 @@ final class DynamicLightGeometry {
     private static final net.minecraft.util.ResourceLocation ARCHITECTURE_SHAPE = new net.minecraft.util.ResourceLocation(
         "architecturecraft", "shape");
 
-    record Snapshot(int x, int y, int z, int radius, int emission, short[] absorption, byte[] exits) {
+    /** {@code sample} is the {@link Sampler#sample} the arrays belong to. */
+    record Snapshot(int x, int y, int z, int radius, int emission, short[] absorption, byte[] exits, long sample) {
 
         DynamicLightField propagate() {
             return DynamicLightField.propagate(x, y, z, radius, emission, absorption, exits);
+        }
+        /** {@link #propagate} for a light some client will receive: its packet is compressed here too. */
+        DynamicLightField propagateForClients() {
+            var field = propagate();
+            field.compressed();
+            return field;
         }
 
     }
@@ -54,16 +65,17 @@ final class DynamicLightGeometry {
             return 0;
         }
     }
+    /** Whether an item has a light at all to look up: only blocks and lava buckets do. */
+    static boolean mayEmit(ItemStack stack) {
+        return !stack.isEmpty()
+            && (stack.getItem() instanceof ItemBlock || stack.getItem() == net.minecraft.init.Items.LAVA_BUCKET);
+    }
     private static int heldState(World world, BlockPos pos, ItemStack stack, boolean rgb) {
-        if (stack.isEmpty())
+        if (!mayEmit(stack))
             return 0;
-        IBlockState state;
-        if (stack.getItem() instanceof ItemBlock item)
-            state = item.getBlock().getStateFromMeta(item.getMetadata(stack.getMetadata()));
-        else if (stack.getItem() == net.minecraft.init.Items.LAVA_BUCKET)
-            state = net.minecraft.init.Blocks.LAVA.getDefaultState();
-        else
-            return 0;
+        IBlockState state = stack.getItem() instanceof ItemBlock item
+            ? item.getBlock().getStateFromMeta(item.getMetadata(stack.getMetadata()))
+            : Blocks.LAVA.getDefaultState();
         var options = com.sumirelabs.pulsar.config.PulsarConfig.dynamicLights;
         if (options.extinguishTorchesInWater && (state.getBlock() instanceof net.minecraft.block.BlockTorch
             || options.waterSensitiveItems.length > 0 && java.util.Arrays.asList(options.waterSensitiveItems)
@@ -106,56 +118,248 @@ final class DynamicLightGeometry {
         return color | scalar << 12;
     }
     static Snapshot capture(World world, BlockPos source, int emission, boolean rgb) {
-        int radius = DynamicLightField.CAPTURE_RADIUS;
-        int side = radius * 2 + 1, size = DynamicLightField.cube(radius);
-        short[] costs = new short[size * 6];
-        Arrays.fill(costs, (short) 0xFFFF);
-        byte[] exits = new byte[size];
-        Arrays.fill(exits, (byte) 63);
-        var height = WorldUtil.getHeightContext(world);
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        int minChunkX = (source.getX() - radius) >> 4, minChunkZ = (source.getZ() - radius) >> 4;
-        int width = ((source.getX() + radius) >> 4) - minChunkX + 1;
-        int depth = ((source.getZ() + radius) >> 4) - minChunkZ + 1;
-        var chunks = new net.minecraft.world.chunk.Chunk[width * depth];
-        for (int cz = 0; cz < depth; cz++)
-            for (int cx = 0; cx < width; cx++)
-                chunks[cx + width * cz] = world.getChunkProvider().getLoadedChunk(minChunkX + cx, minChunkZ + cz);
-        for (int dy = -radius; dy <= radius; dy++)
-            for (int dz = -radius; dz <= radius; dz++)
-                for (int dx = -radius; dx <= radius; dx++) {
-                    if (dx * dx + dy * dy + dz * dz > DynamicLightField.VISUAL_RANGE * DynamicLightField.VISUAL_RANGE)
+        return new Sampler().capture(world, source, emission, rgb);
+    }
+
+    /**
+     * Reads the blocks around lights. Most lights stand still among blocks that do not change, which {@link #glance}
+     * and {@link #sample} find out for less than a {@link #capture} takes. For one thread only.
+     */
+    static final class Sampler {
+
+        private static final int RADIUS = DynamicLightField.CAPTURE_RADIUS, SIDE = RADIUS * 2 + 1;
+        /** Cells along each axis that a light can reach; the outermost of the {@link #RADIUS} stay closed. */
+        private static final int REACH = (int) DynamicLightField.VISUAL_RANGE;
+        /** The same along x for every z and y; negative where the light reaches none. */
+        private static final byte[] ROWS = new byte[SIDE * SIDE];
+        static {
+            for (int dy = -RADIUS; dy <= RADIUS; dy++)
+                for (int dz = -RADIUS; dz <= RADIUS; dz++) {
+                    double rest = DynamicLightField.VISUAL_RANGE * DynamicLightField.VISUAL_RANGE - dy * dy - dz * dz;
+                    ROWS[dz + RADIUS + SIDE * (dy + RADIUS)] = (byte) (rest < 0 ? -1 : Math.sqrt(rest));
+                }
+        }
+        private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        private World world;
+        private boolean rgb;
+        private int x, y, z;
+        /** Filled while capturing; null while only the {@link #key} is wanted. */
+        private short[] costs;
+        private byte[] exits;
+        // Losses of the cell looked up last. Neighboring blocks are mostly the same, so they go to whole runs of cells.
+        private IBlockState state, fluid;
+        private final short[] faces = new short[6];
+        private byte closed;
+        private boolean uniform, repeats, positional;
+        private long losses, key;
+        /** The run of cells written last: its losses, and the cell after it. */
+        private long lastLosses;
+        private int lastEnd;
+
+        /**
+         * A hash of a light and the block data around it as the chunks store it. While it stays the same, so does the
+         * {@link #sample}, unless that was {@link #positional}. 0 when the light may depend on more than this data.
+         */
+        long glance(World world, BlockPos source, int emission, boolean rgb) {
+            var height = WorldUtil.getHeightContext(world);
+            int minY = Math.max(source.getY() - REACH, height.getMinBlockY());
+            int maxY = Math.min(source.getY() + REACH, height.getMaxBlockY());
+            long hash = mix(start(source, emission), rgb ? RgbPaletteOverrides.current().generation : 0);
+            for (int cz = (source.getZ() - REACH) >> 4; cz <= (source.getZ() + REACH) >> 4; cz++)
+                for (int cx = (source.getX() - REACH) >> 4; cx <= (source.getX() + REACH) >> 4; cx++) {
+                    var chunk = world.getChunkProvider().getLoadedChunk(cx, cz);
+                    if (chunk == null) {
+                        hash = mix(hash, 1);
                         continue;
-                    int x = source.getX() + dx, y = source.getY() + dy, z = source.getZ() + dz;
-                    if (y < height.getMinBlockY() || y > height.getMaxBlockY())
-                        continue;
-                    var chunk = chunks[(x >> 4) - minChunkX + width * ((z >> 4) - minChunkZ)];
-                    // Server providers return null for unloaded chunks. EmptyChunk is client-only.
-                    if (chunk == null)
-                        continue;
-                    pos.setPos(x, y, z);
-                    IBlockState state = chunk.getBlockState(pos), fluid = FluidLightBridge.stateAt(chunk, x, y, z);
-                    int info = LightInfo.sampleContextual(LightInfo.of(state), state, world, pos, x, y, z);
-                    int fluidInfo = fluid == null
-                        ? 0
-                        : LightInfo.sampleContextual(LightInfo.of(fluid), fluid, world, pos, x, y, z);
-                    int filter = rgb ? RgbStateProperties.filter(properties(world, pos, state)) : 0;
-                    if (rgb && fluid != null)
-                        filter = DynamicLightField.merge(filter,
-                            RgbStateProperties.filter(properties(world, pos, fluid)));
-                    int index = dx + radius + side * (dz + radius + side * (dy + radius));
-                    exits[index] = 0;
-                    for (int dir = 0; dir < 6; dir++) {
-                        int scalar = LightInfo.absorption(info, state, dir);
-                        if (fluid != null)
-                            scalar = Math.max(scalar, LightInfo.absorption(fluidInfo, fluid, dir));
-                        // Closed faces also stop outgoing light from a partially transparent cell.
-                        if (scalar >= 15)
-                            exits[index] |= (byte) (1 << dir);
-                        costs[index * 6 + dir] = (short) DynamicLightField.merge(scalar * 0x1111, filter);
+                    }
+                    if (FluidLightBridge.mayHaveFluidStates(FluidLightBridge.capabilityOf(chunk), minY >> 4,
+                        maxY >> 4))
+                        return 0;
+                    var sections = chunk.getBlockStorageArray();
+                    for (int y = minY, next; y <= maxY; y = next) {
+                        next = Math.min(y | 15, maxY) + 1;
+                        int storage = height.getStorageIndex(y >> 4);
+                        ExtendedBlockStorage section = storage < sections.length ? sections[storage] : null;
+                        if (section == null) {
+                            hash = mix(hash, 2);
+                            continue;
+                        }
+                        if (section.getClass() != ExtendedBlockStorage.class
+                            || !(section.getData() instanceof StoredBlockStates stored))
+                            return 0;
+                        long[] words = stored.pulsar$words();
+                        if (words == null)
+                            return 0;
+                        hash = mix(hash, System.identityHashCode(stored.pulsar$palette()));
+                        int layer = words.length >> 4;
+                        for (int i = (y & 15) * layer, end = (next - 1 & 15) * layer + layer; i < end; i++)
+                            hash = mix(hash, words[i]);
                     }
                 }
-        return new Snapshot(source.getX(), source.getY(), source.getZ(), radius, emission, costs, exits);
+            return hash;
+        }
+        /** Whether a block in the last sample let light through depending on its position. */
+        boolean positional() {
+            return positional;
+        }
+        /** Reads the surroundings of a light into arrays for the worker. */
+        Snapshot capture(World world, BlockPos source, int emission, boolean rgb) {
+            int size = DynamicLightField.cube(RADIUS);
+            var costs = this.costs = new short[size * 6];
+            var exits = this.exits = new byte[size];
+            Arrays.fill(costs, (short) 0xFFFF);
+            Arrays.fill(exits, (byte) 63);
+            try {
+                long sample = sample(world, source, emission, rgb);
+                return new Snapshot(x, y, z, RADIUS, emission, costs, exits, sample);
+            } finally {
+                this.costs = null;
+                this.exits = null;
+            }
+        }
+        /**
+         * Reads the surroundings of a light. The result is a hash of everything its field is computed from, so two
+         * samples with the same result have the same field. Blocks that light passes alike do not change it.
+         */
+        long sample(World world, BlockPos source, int emission, boolean rgb) {
+            this.world = world;
+            this.rgb = rgb;
+            x = source.getX();
+            y = source.getY();
+            z = source.getZ();
+            positional = false;
+            repeats = false; // Palettes may have changed since the last light.
+            lastEnd = -1;
+            key = start(source, emission);
+            var height = WorldUtil.getHeightContext(world);
+            int minChunkX = (x - REACH) >> 4, minChunkZ = (z - REACH) >> 4;
+            int width = ((x + REACH) >> 4) - minChunkX + 1, depth = ((z + REACH) >> 4) - minChunkZ + 1;
+            int minSection = Math.max((y - REACH) >> 4, height.getMinSection());
+            int maxSection = Math.min((y + REACH) >> 4, height.getMaxSection());
+            var chunks = new Chunk[width * depth];
+            var fluids = new boolean[chunks.length];
+            for (int i = 0; i < chunks.length; i++) {
+                var chunk = world.getChunkProvider().getLoadedChunk(minChunkX + i % width, minChunkZ + i / width);
+                chunks[i] = chunk;
+                fluids[i] = FluidLightBridge.mayHaveFluidStates(FluidLightBridge.capabilityOf(chunk), minSection,
+                    maxSection);
+            }
+            int row = 0;
+            for (int wy = y - RADIUS; wy <= y + RADIUS; wy++) {
+                int storage = height.containsBlockY(wy) ? height.getStorageIndex(wy >> 4) : -1;
+                for (int wz = z - RADIUS; wz <= z + RADIUS; wz++, row++) {
+                    int reach = ROWS[row], offset = row * SIDE + RADIUS - x;
+                    for (int wx = x - reach, end; wx <= x + reach; wx = end) {
+                        end = Math.min(x + reach, wx | 15) + 1;
+                        int at = (wx >> 4) - minChunkX + width * ((wz >> 4) - minChunkZ);
+                        // Server providers return null for unloaded chunks. EmptyChunk is client-only.
+                        if (storage >= 0 && chunks[at] != null)
+                            read(chunks[at], storage, fluids[at], wx, end, wy, wz, offset);
+                        else {
+                            close();
+                            write(offset + wx, offset + end);
+                        }
+                    }
+                }
+            }
+            return key;
+        }
+        /** Samples the cells from {@code wx} up to {@code end}, all in one chunk section. */
+        private void read(Chunk chunk, int storage, boolean fluids, int wx, int end, int wy, int wz, int offset) {
+            var sections = chunk.getBlockStorageArray();
+            ExtendedBlockStorage section = storage < sections.length ? sections[storage] : null;
+            int from = wx;
+            for (; wx < end; wx++) {
+                IBlockState block = section == null
+                    ? Blocks.AIR.getDefaultState()
+                    : section.get(wx & 15, wy & 15, wz & 15);
+                IBlockState stored = fluids ? FluidLightBridge.stateAt(chunk, wx, wy, wz) : null;
+                if (repeats && block == state && stored == fluid)
+                    continue;
+                write(offset + from, offset + wx);
+                from = wx;
+                look(block, stored, wx, wy, wz);
+            }
+            write(offset + from, offset + end);
+        }
+        /** Works out the losses of one cell. */
+        private void look(IBlockState state, IBlockState fluid, int wx, int wy, int wz) {
+            this.state = state;
+            this.fluid = fluid;
+            int info = LightInfo.of(state), fluidInfo = fluid == null ? 0 : LightInfo.of(fluid);
+            int properties = rgb ? RgbStateProperties.of(state) : 0;
+            int fluidProperties = rgb && fluid != null ? RgbStateProperties.of(fluid) : 0;
+            // Blocks whose light depends on their position answer for one cell only.
+            repeats = !LightInfo.hasContextualValues(info | fluidInfo)
+                && ((properties | fluidProperties) & RgbStateProperties.DYNAMIC) == 0;
+            if (!repeats) {
+                positional = true;
+                pos.setPos(wx, wy, wz);
+                info = LightInfo.sampleContextual(info, state, world, pos, wx, wy, wz);
+                if (fluid != null)
+                    fluidInfo = LightInfo.sampleContextual(fluidInfo, fluid, world, pos, wx, wy, wz);
+                if (rgb) {
+                    properties = properties(world, pos, state);
+                    if (fluid != null)
+                        fluidProperties = properties(world, pos, fluid);
+                }
+            }
+            int filter = RgbStateProperties.filter(properties);
+            if (fluidProperties != 0)
+                filter = DynamicLightField.merge(filter, RgbStateProperties.filter(fluidProperties));
+            closed = 0;
+            uniform = true;
+            long packed = 0;
+            for (int dir = 0; dir < 6; dir++) {
+                int scalar = LightInfo.absorption(info, state, dir);
+                if (fluid != null)
+                    scalar = Math.max(scalar, LightInfo.absorption(fluidInfo, fluid, dir));
+                // Closed faces also stop outgoing light from a partially transparent cell.
+                if (scalar >= 15)
+                    closed |= (byte) (1 << dir);
+                faces[dir] = (short) DynamicLightField.merge(scalar * 0x1111, filter);
+                uniform &= faces[dir] == faces[0];
+                packed = packed << 16 | faces[dir] & 0xFFFF;
+                if (dir == 3)
+                    losses = mix(0, packed);
+            }
+            losses = mix(losses, packed);
+        }
+        /** The losses of a cell outside the world or in an unloaded chunk. */
+        private void close() {
+            repeats = false;
+            uniform = true;
+            closed = 63;
+            faces[0] = (short) 0xFFFF;
+            losses = mix(mix(0, -1), -1);
+        }
+        /** Gives the cells from {@code from} up to {@code to} the losses worked out last. */
+        private void write(int from, int to) {
+            if (from == to)
+                return;
+            // Only where the losses change: which blocks cause them must not matter.
+            if (from != lastEnd || losses != lastLosses)
+                key = mix(mix(key, from), losses);
+            lastLosses = losses;
+            lastEnd = to;
+            if (costs != null && uniform)
+                Arrays.fill(costs, from * 6, to * 6, faces[0]);
+            else if (costs != null)
+                for (int cell = from; cell < to; cell++)
+                    for (int dir = 0; dir < 6; dir++)
+                        costs[cell * 6 + dir] = faces[dir];
+            if (exits != null)
+                Arrays.fill(exits, from, to, closed);
+        }
+        private static long start(BlockPos source, int emission) {
+            return mix(mix(0, (long) source.getX() << 32 | source.getZ() & 0xFFFFFFFFL),
+                (long) source.getY() << 32 | emission);
+        }
+        private static long mix(long hash, long value) {
+            hash = (hash ^ value) * 0x9E3779B97F4A7C15L;
+            return hash ^ hash >>> 32;
+        }
+
     }
 
 }

@@ -1,6 +1,8 @@
 package com.sumirelabs.pulsar.dynamic;
 
+import java.io.ByteArrayOutputStream;
 import java.util.Arrays;
+import java.util.zip.Deflater;
 
 import it.unimi.dsi.fastutil.longs.LongHeapPriorityQueue;
 
@@ -19,6 +21,7 @@ public final class DynamicLightField {
     public final int x, y, z, radius, side;
     private final short[] cells;
     private final short[] visualLoss;
+    private volatile byte[] compressed;
 
     public DynamicLightField(int x, int y, int z, int radius, short[] cells) {
         this(x, y, z, radius, cells, null);
@@ -90,6 +93,28 @@ public final class DynamicLightField {
             }
         }
         return raw;
+    }
+    /**
+     * {@link #packetData} as the packet carries it, the same for every client. Compressing it takes longer than
+     * everything else the server thread does for a light, so the worker that computed the field prepares it.
+     */
+    byte[] compressed() {
+        byte[] result = compressed;
+        if (result != null)
+            return result;
+        var deflater = new Deflater(Deflater.BEST_SPEED);
+        try {
+            deflater.setInput(packetData());
+            deflater.finish();
+            var out = new ByteArrayOutputStream(16384);
+            byte[] buffer = new byte[4096];
+            while (!deflater.finished())
+                out.write(buffer, 0, deflater.deflate(buffer));
+            compressed = result = out.toByteArray();
+        } finally {
+            deflater.end();
+        }
+        return result;
     }
     public int emission() {
         return cell(radius + side * (radius + side * radius));

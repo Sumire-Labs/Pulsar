@@ -14,6 +14,7 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.effect.EntityLightningBolt;
 import net.minecraft.entity.item.*;
 import net.minecraft.entity.monster.EntityBlaze;
+import net.minecraft.entity.monster.EntityCreeper;
 import net.minecraft.entity.monster.EntityEnderman;
 import net.minecraft.entity.monster.EntityMagmaCube;
 import net.minecraft.entity.player.EntityPlayer;
@@ -23,6 +24,7 @@ import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.tileentity.TileEntityBeacon;
+import net.minecraft.tileentity.TileEntityPiston;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.items.CapabilityItemHandler;
@@ -117,8 +119,11 @@ public final class DynamicLightEmitters {
 
     // ---- Configured overrides -------------------------------------------------------------------------------------
 
-    /** Parsed {@code id=level} or {@code id=level:RGB} entries. Unparseable entries are skipped with a warning. */
-    record Levels(String[] source, Map<String, Integer> values) {
+    /**
+     * Parsed {@code id=level} or {@code id=level:RGB} entries, and the level found for each class asked about so far.
+     * Unparseable entries are skipped with a warning.
+     */
+    record Levels(String[] source, Map<String, Integer> values, Map<Class<?>, Optional<Integer>> byClass) {
 
         static Levels parse(String[] entries) {
             Map<String, Integer> values = new HashMap<>();
@@ -138,7 +143,7 @@ public final class DynamicLightEmitters {
                     Pulsar.LOGGER.warn("Ignoring dynamic light entry \"{}\"; expected id=level or id=level:RGB", raw);
                 }
             }
-            return new Levels(entries, Map.copyOf(values));
+            return new Levels(entries, Map.copyOf(values), new ConcurrentHashMap<>());
         }
 
     }
@@ -183,14 +188,17 @@ public final class DynamicLightEmitters {
     private static Integer configured(Levels levels, Class<?> type, ClassValue<String> ids) {
         if (levels.values().isEmpty())
             return null;
-        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
-            Integer value = levels.values().get(ids.get(c));
+        var known = levels.byClass().get(type);
+        if (known != null)
+            return known.orElse(null);
+        Integer value = null;
+        for (Class<?> c = type; value == null && c != null && c != Object.class; c = c.getSuperclass()) {
+            value = levels.values().get(ids.get(c));
             if (value == null)
                 value = levels.values().get(c.getName());
-            if (value != null)
-                return value;
         }
-        return null;
+        levels.byClass().put(type, Optional.ofNullable(value));
+        return value;
     }
     static boolean isItemDisplay(Class<?> type) {
         String[] configured = PulsarConfig.dynamicLights.itemDisplayBlockEntities;
@@ -198,7 +206,8 @@ public final class DynamicLightEmitters {
             DISPLAYS.clear();
             displaySource = configured;
         }
-        return DISPLAYS.computeIfAbsent(type, t -> {
+        Boolean known = DISPLAYS.get(type);
+        return known != null ? known : DISPLAYS.computeIfAbsent(type, t -> {
             var names = Set.of(configured);
             for (Class<?> c = t; c != null && c != Object.class; c = c.getSuperclass())
                 if (names.contains(c.getName()) || names.contains(BLOCK_ENTITY_IDS.get(c)))
@@ -209,6 +218,27 @@ public final class DynamicLightEmitters {
 
     // ---- Entities -------------------------------------------------------------------------------------------------
 
+    /**
+     * False only for an entity that certainly carries no light. Nearly all entities are mobs with empty hands, and there
+     * can be thousands of them every tick, so this comes before looking up their chunk or their health.
+     */
+    static boolean mayEmit(Entity entity) {
+        if (entity.isBurning() || handled(ENTITY_HANDLERS, entity) || configured(
+            levels(entityLevels, PulsarConfig.dynamicLights.entityLightLevels, true), entity.getClass(),
+            ENTITY_IDS) != null)
+            return true;
+        if (entity instanceof EntityItem item)
+            return DynamicLightGeometry.mayEmit(item.getItem());
+        if (entity instanceof EntityItemFrame frame)
+            return DynamicLightGeometry.mayEmit(frame.getDisplayedItem());
+        if (entity instanceof EntityLivingBase living)
+            return living instanceof EntityEnderman || living instanceof EntityBlaze || living instanceof EntityMagmaCube
+                || living instanceof EntityCreeper && living instanceof CreeperFuse fuse
+                    && fuse.pulsar$flashIntensity() > 0
+                || DynamicLightGeometry.mayEmit(living.getHeldItemMainhand())
+                || DynamicLightGeometry.mayEmit(living.getHeldItemOffhand());
+        return true;
+    }
     /** Light carried by a non-player entity, or 0. Flashing TNT and creepers are decided by the caller. */
     static int entity(World world, Entity entity, BlockPos pos, boolean rgb) {
         var options = PulsarConfig.dynamicLights;
@@ -277,6 +307,12 @@ public final class DynamicLightEmitters {
             return 0; // A contextual mod block may need its own block entity at this position.
         }
     }
+    private static <T> boolean handled(List<Handler<T>> handlers, Object source) {
+        for (var handler : handlers)
+            if (handler.type().isInstance(source))
+                return true;
+        return false;
+    }
     private static int call(Handler<?> handler, Object source, boolean rgb) {
         try {
             int value = handler.light().applyAsInt(source);
@@ -310,11 +346,12 @@ public final class DynamicLightEmitters {
                 light = DynamicLightField.merge(light, call(handler, tile, rgb));
         return light;
     }
+    /** False only for a block entity that certainly carries no light, which is nearly all of them. */
     static boolean mayEmit(TileEntity tile) {
-        var options = PulsarConfig.dynamicLights;
-        if (!BLOCK_ENTITY_HANDLERS.isEmpty() || options.blockEntityLightLevels.length > 0)
-            return true;
-        return options.itemDisplayBlockEntities.length > 0 && isItemDisplay(tile.getClass());
+        return tile instanceof TileEntityPiston || tile instanceof TileEntityBeacon || isItemDisplay(tile.getClass())
+            || handled(BLOCK_ENTITY_HANDLERS, tile) || configured(
+                levels(blockEntityLevels, PulsarConfig.dynamicLights.blockEntityLightLevels, false), tile.getClass(),
+                BLOCK_ENTITY_IDS) != null;
     }
     private static List<ItemStack> displayed(TileEntity tile) {
         try {

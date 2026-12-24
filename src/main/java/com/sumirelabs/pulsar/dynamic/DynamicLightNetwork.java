@@ -39,6 +39,13 @@ public final class DynamicLightNetwork {
             world = player.world;
             this.session = session;
         }
+        /** Blocks from the player along x and z within which it receives lights. */
+        int range() {
+            return (player.getServerWorld().getMinecraftServer().getPlayerList().getViewDistance() + 2) * 16;
+        }
+        boolean receives(int x, int z, int range) {
+            return Math.abs(x - player.posX) <= range && Math.abs(z - player.posZ) <= range;
+        }
         void send(int id, DynamicLightField field) {
             CHANNEL.sendTo(new DynamicLightPacket(session, world.provider.getDimension(), id, ++sequence, field),
                 player);
@@ -107,17 +114,22 @@ public final class DynamicLightNetwork {
         }
 
     }
+    /** Whether some client receives a light at these coordinates. */
+    static boolean hasReceiver(World world, int x, int z) {
+        for (Client client : CLIENTS.values())
+            if (client.world == world && client.player.world == world && client.receives(x, z, client.range()))
+                return true;
+        return false;
+    }
     static void publish(World world, Map<Integer, Publication> fields) {
         for (Client client : CLIENTS.values()) {
             if (client.world != world || client.player.world != world)
                 continue;
             Set<Integer> wanted = new HashSet<>();
-            int distance = (client.player.getServerWorld().getMinecraftServer().getPlayerList().getViewDistance() + 2)
-                * 16;
+            int range = client.range();
             fields.forEach((id, publication) -> {
                 var field = publication.field();
-                if (Math.abs(field.x - client.player.posX) > distance
-                    || Math.abs(field.z - client.player.posZ) > distance)
+                if (!client.receives(field.x, field.z, range))
                     return;
                 wanted.add(id);
                 if (Objects.equals(client.sent.get(id), publication.revision()))

@@ -137,23 +137,7 @@ public final class DynamicLightProbe {
         BlockLightColors.defaults();
         BlockLightFilters.defaults();
         BlockLightColors.freeze();
-        ProbeWorld world = inert(ProbeWorld.class);
-        set(World.class, world, "provider", new WorldProviderSurface());
-        set(World.class, world, "worldInfo",
-            new net.minecraft.world.storage.WorldInfo(new net.minecraft.nbt.NBTTagCompound()));
-        set(World.class, world, "playerEntities", new ArrayList<>());
-        set(World.class, world, "loadedEntityList", new ArrayList<>());
-        set(World.class, world, "weatherEffects", new ArrayList<>());
-        set(World.class, world, "loadedTileEntityList", new ArrayList<>());
-        world.chunks = inert(Provider.class);
-        world.chunks.loaded = new HashMap<>();
-        world.chunks.owner = Thread.currentThread();
-        for (int x = -1; x <= 1; x++)
-            for (int z = -1; z <= 1; z++) {
-                var chunk = new Chunk(world, x, z);
-                world.chunks.loaded.put((long) x << 32 | z & 0xffffffffL, chunk);
-                chunk.getBlockStorageArray()[4] = new ExtendedBlockStorage(64, true);
-            }
+        ProbeWorld world = newWorld();
         var waterCell = world.getChunk(POS.getX() >> 4, POS.getZ() >> 4).getBlockStorageArray()[4];
         waterCell.set(POS.getX() & 15, POS.getY() & 15, POS.getZ() & 15, Blocks.WATER.getDefaultState());
         var config = com.sumirelabs.pulsar.config.PulsarConfig.dynamicLights;
@@ -210,10 +194,12 @@ public final class DynamicLightProbe {
         DynamicLights manager = newManager();
         var tick = new TickEvent.WorldTickEvent(Side.SERVER, TickEvent.Phase.END, world);
         set(DynamicLights.class, null, "mode", DynamicLights.Mode.VISUAL);
-        for (int i = 0; i < 5; i++) {
+        long published = System.nanoTime() + 2_000_000_000L;
+        do {
             manager.tick(tick);
-            Thread.sleep(10);
-        }
+            Thread.sleep(5);
+        } while (publishedCell(world, POS) == 0 && System.nanoTime() < published);
+        check(publishedCell(world, POS) != 0, "VISUAL published nothing");
         check(world.getLightFor(EnumSkyBlock.BLOCK, POS) == 0, "VISUAL affected gameplay");
         set(DynamicLights.class, null, "mode", DynamicLights.Mode.GAMEPLAY);
         check(world.getLightFor(EnumSkyBlock.BLOCK, POS) == 14, "GAMEPLAY missing block query");
@@ -225,11 +211,7 @@ public final class DynamicLightProbe {
         player.off = new ItemStack(Blocks.GLOWSTONE);
         manager.tick(tick);
         check(world.getLightFor(EnumSkyBlock.BLOCK, POS) > 0, "Emitting hand switch blanked the published light");
-        for (int i = 0; i < 5; i++) {
-            manager.tick(tick);
-            Thread.sleep(10);
-        }
-        check(world.getLightFor(EnumSkyBlock.BLOCK, POS) == 15, "Offhand was ignored");
+        awaitLight(world, manager, tick, POS, 15); // From the other hand.
         player.off = ItemStack.EMPTY;
         manager.tick(tick);
         check(world.getLightFor(EnumSkyBlock.BLOCK, POS) == 0, "Last source left a ghost");
@@ -243,6 +225,9 @@ public final class DynamicLightProbe {
         verifyDroppedItems(world, manager, tick, player);
         verifyBurningEntities(world, manager, tick, player);
         verifyContinuousMovement(world, manager, tick, player);
+        verifyStillLights(world, manager, tick);
+        verifyEmitterChecks(world, manager, tick, player);
+        verifySurroundings();
         verifySlowClientHandshake(player);
         // Real client query hooks, including the vanilla mesh snapshot cache.
         set(World.class, world, "isRemote", true);
@@ -370,6 +355,322 @@ public final class DynamicLightProbe {
         } finally {
             dispatcher.stopWorkerThreads();
         }
+    }
+    private static ProbeWorld newWorld() throws Exception {
+        ProbeWorld world = inert(ProbeWorld.class);
+        set(World.class, world, "provider", new WorldProviderSurface());
+        set(World.class, world, "worldInfo",
+            new net.minecraft.world.storage.WorldInfo(new net.minecraft.nbt.NBTTagCompound()));
+        set(World.class, world, "rand", new Random(1));
+        set(World.class, world, "playerEntities", new ArrayList<>());
+        set(World.class, world, "loadedEntityList", new ArrayList<>());
+        set(World.class, world, "weatherEffects", new ArrayList<>());
+        set(World.class, world, "loadedTileEntityList", new ArrayList<>());
+        set(World.class, world, "eventListeners", new ArrayList<>());
+        set(World.class, world, "worldScoreboard", new net.minecraft.scoreboard.Scoreboard());
+        world.chunks = inert(Provider.class);
+        world.chunks.loaded = new HashMap<>();
+        world.chunks.owner = Thread.currentThread();
+        for (int x = -1; x <= 1; x++)
+            for (int z = -1; z <= 1; z++) {
+                var chunk = new Chunk(world, x, z);
+                world.chunks.loaded.put((long) x << 32 | z & 0xffffffffL, chunk);
+                chunk.getBlockStorageArray()[4] = new ExtendedBlockStorage(64, true);
+            }
+        return world;
+    }
+    /** Lets light through differently at every position, as some mod blocks do, or as its block entity says. */
+    private static final class PositionalBlock extends net.minecraft.block.Block implements PositionalColoredTranslucency {
+
+        int opacity = -1;
+        PositionalBlock() {
+            super(net.minecraft.block.material.Material.GLASS);
+        }
+        @Override
+        public int getLightOpacity(IBlockState state, IBlockAccess world, BlockPos pos) {
+            return opacity >= 0 ? opacity : Math.floorMod(pos.getX() + 3 * pos.getY() + 5 * pos.getZ(), 4) * 5;
+        }
+        @Override
+        public int getColoredTransmittance(IBlockAccess world, BlockPos pos, IBlockState state) {
+            return (pos.getX() * 0x123 + pos.getY() * 0x311 + pos.getZ()) & 0xFFF;
+        }
+
+    }
+    /**
+     * Reading whole runs of cells from the chunk sections gives what asking for every block gives, and the number that
+     * decides whether a light is computed again differs exactly when its surroundings do.
+     */
+    private static void verifySurroundings() throws Exception {
+        ProbeWorld world = newWorld();
+        var random = new Random(38);
+        var glass = Blocks.STAINED_GLASS;
+        IBlockState[] states = {Blocks.AIR.getDefaultState(), Blocks.AIR.getDefaultState(), Blocks.STONE.getDefaultState(),
+            Blocks.DIRT.getDefaultState(), Blocks.GRASS.getDefaultState(), Blocks.STONE_STAIRS.getStateFromMeta(1),
+            Blocks.STONE_STAIRS.getStateFromMeta(6), Blocks.STONE_SLAB.getStateFromMeta(0),
+            Blocks.STONE_SLAB.getStateFromMeta(8), Blocks.FARMLAND.getDefaultState(), Blocks.WATER.getDefaultState(),
+            Blocks.LAVA.getDefaultState(), Blocks.ICE.getDefaultState(), Blocks.LEAVES.getStateFromMeta(0),
+            Blocks.LEAVES.getStateFromMeta(8), glass.getStateFromMeta(14), glass.getStateFromMeta(11),
+            Blocks.GLASS.getDefaultState(), Blocks.GLOWSTONE.getDefaultState(), Blocks.OAK_DOOR.getDefaultState(),
+            new PositionalBlock().getDefaultState()};
+        for (var chunk : world.chunks.loaded.values())
+            for (int section : new int[]{0, 3, 4, 5, 15}) {
+                var storage = chunk.getBlockStorageArray()[section] = new ExtendedBlockStorage(section << 4, true);
+                IBlockState ground = states[random.nextInt(states.length)];
+                for (int cell = 0; cell < 4096; cell++)
+                    storage.set(cell & 15, cell >> 8, cell >> 4 & 15,
+                        random.nextInt(3) == 0 ? states[random.nextInt(states.length)] : ground);
+            }
+        var sampler = new DynamicLightGeometry.Sampler();
+        Map<Long, DynamicLightGeometry.Snapshot> seen = new HashMap<>();
+        int[] heights = {-20, -3, 6, 40, 60, 72, 90, 120, 233, 250, 262, 280};
+        for (int i = 0; i < 240; i++) {
+            // Up to beyond the loaded chunks, and beyond the bottom and the top of the world.
+            BlockPos pos = new BlockPos(random.nextInt(80) - 40, heights[i % heights.length] + random.nextInt(8),
+                random.nextInt(80) - 40);
+            int emission = random.nextInt(0x10000);
+            boolean rgb = i % 3 != 0;
+            var expected = ReferenceCapture.capture(world, pos, emission, rgb);
+            if (i % 2 == 0)
+                sampler.sample(world, pos.add(random.nextInt(9) - 4, random.nextInt(9) - 4, 3), 0xFFFF, !rgb);
+            long sample = sampler.sample(world, pos, emission, rgb);
+            check(sample == sampler.sample(world, pos, emission, rgb), "Reading the same blocks twice differed");
+            var actual = sampler.capture(world, pos, emission, rgb);
+            check(ReferenceCapture.same(expected, actual), "Surroundings of " + pos + " differ, rgb=" + rgb);
+            check(ReferenceCapture.same(expected, DynamicLightGeometry.capture(world, pos, emission, rgb)),
+                "One-time capture at " + pos + " differs, rgb=" + rgb);
+            check(seen.put(sample, actual) == null, "Different surroundings look the same");
+        }
+        BlockPos source = new BlockPos(3, 74, -6);
+        var before = ReferenceCapture.capture(world, source, 0xFFFF, true);
+        long last = sampler.sample(world, source, 0xFFFF, true), lastGlance = sampler.glance(world, source, 0xFFFF, true);
+        check(sampler.positional() && lastGlance != 0, "Blocks that answer for their position went unnoticed");
+        check(lastGlance == sampler.glance(world, source, 0xFFFF, true)
+            && lastGlance != sampler.glance(world, source.up(), 0xFFFF, true)
+            && lastGlance != sampler.glance(world, source, 0xFFFE, true), "Different lights look the same at a glance");
+        int changed = 0, unchanged = 0, still = 0;
+        for (int i = 0; i < 600; i++) {
+            BlockPos cell = source.add(random.nextInt(29) - 14, random.nextInt(22) - 10, random.nextInt(29) - 14);
+            if (world.chunks.getLoadedChunk(cell.getX() >> 4, cell.getZ() >> 4) == null)
+                continue;
+            put(world, cell, states[random.nextInt(states.length)]);
+            var after = ReferenceCapture.capture(world, source, 0xFFFF, true);
+            long sample = sampler.sample(world, source, 0xFFFF, true);
+            boolean same = ReferenceCapture.same(before, after);
+            check(same == (sample == last), same
+                ? "A change that light does not see looks like one"
+                : "A changed block near a light went unnoticed");
+            if (same)
+                unchanged++;
+            else
+                changed++;
+            long glance = sampler.glance(world, source, 0xFFFF, true);
+            check(same || glance != lastGlance, "A changed block near a light went unnoticed at a glance");
+            if (glance == lastGlance)
+                still++;
+            before = after;
+            last = sample;
+            lastGlance = glance;
+        }
+        check(still > 20 && still < unchanged, "Too few cases: " + still + " unchanged at a glance");
+        check(changed > 100 && unchanged > 100, "Too few cases: " + changed + " changed, " + unchanged + " unchanged");
+        // The same block at the end of one light and the start of the next, after the color settings changed.
+        for (var chunk : world.chunks.loaded.values())
+            for (int section = 7; section <= 9; section++) {
+                var storage = chunk.getBlockStorageArray()[section] = new ExtendedBlockStorage(section << 4, true);
+                for (int cell = 0; cell < 4096; cell++)
+                    storage.set(cell & 15, cell >> 8, cell >> 4 & 15, glass.getStateFromMeta(14));
+            }
+        BlockPos enclosed = new BlockPos(3, 136, -6);
+        for (boolean rgb : new boolean[]{true, false, true})
+            check(ReferenceCapture.same(ReferenceCapture.capture(world, enclosed, 0xFFFF, rgb),
+                sampler.capture(world, enclosed, 0xFFFF, rgb)), "Losses were kept from the light before");
+        // Another mod's section may keep its blocks somewhere else.
+        world.chunks.getLoadedChunk(0, -1).getBlockStorageArray()[4] = new ExtendedBlockStorage(64, true) {};
+        check(sampler.glance(world, source, 0xFFFF, true) == 0, "A glance trusted an unknown kind of section");
+    }
+    private static java.util.concurrent.ThreadPoolExecutor worker() throws Exception {
+        var field = DynamicLights.class.getDeclaredField("WORKER");
+        field.setAccessible(true);
+        return (java.util.concurrent.ThreadPoolExecutor) field.get(null);
+    }
+    /** A light among unchanged blocks costs the worker nothing, but follows the first block that changes. */
+    private static void verifyStillLights(ProbeWorld world, DynamicLights manager, TickEvent.WorldTickEvent tick)
+        throws Exception {
+        BlockPos pos = new BlockPos(20, 72, 8), wall = pos.east(), behind = pos.east(2);
+        EntityItem lamp = new EntityItem(world, 20.5, 72, 8.5, new ItemStack(Blocks.GLOWSTONE));
+        lamp.setEntityId(800);
+        world.loadedEntityList.add(lamp);
+        awaitLight(world, manager, tick, pos, 15);
+        awaitLight(world, manager, tick, behind, 11);
+        var worker = worker();
+        long jobs = worker.getTaskCount();
+        for (int i = 0; i < 60; i++)
+            manager.tick(tick);
+        check(worker.getTaskCount() == jobs, "Unchanged surroundings were computed again");
+        put(world, wall, Blocks.STONE.getDefaultState());
+        awaitLight(world, manager, tick, behind, 7);
+        check(worker.getTaskCount() == jobs + 1, "One changed block took " + (worker.getTaskCount() - jobs) + " jobs");
+        put(world, wall, Blocks.AIR.getDefaultState());
+        awaitLight(world, manager, tick, behind, 11);
+        put(world, wall, Blocks.STONE.getDefaultState());
+        awaitLight(world, manager, tick, behind, 7);
+        jobs = worker.getTaskCount();
+        put(world, wall, Blocks.DIRT.getDefaultState());
+        for (int i = 0; i < 30; i++)
+            manager.tick(tick);
+        check(worker.getTaskCount() == jobs, "Another opaque block was computed again");
+        put(world, wall, Blocks.AIR.getDefaultState());
+        awaitLight(world, manager, tick, behind, 11);
+        lamp.setItem(new ItemStack(Blocks.TORCH));
+        awaitLight(world, manager, tick, pos, 14);
+        lamp.setItem(new ItemStack(Blocks.GLOWSTONE));
+        awaitLight(world, manager, tick, pos, 15);
+        // Some blocks change what they do to light without a block changing.
+        var gate = new PositionalBlock();
+        gate.opacity = 0;
+        put(world, wall, gate.getDefaultState());
+        for (int i = 0; i < 40; i++)
+            manager.tick(tick);
+        check(DynamicLights.gameplay(world, 22, 72, 8) == 11, "Open gate stopped light");
+        gate.opacity = 15;
+        awaitLight(world, manager, tick, behind, 7);
+        gate.opacity = 0;
+        awaitLight(world, manager, tick, behind, 11);
+        // So does every block when the color settings are read again.
+        var palette = com.sumirelabs.pulsar.rgb.RgbPaletteOverrides.current().values;
+        IBlockState glass = Blocks.STAINED_GLASS.getStateFromMeta(14);
+        set(com.sumirelabs.pulsar.core.RgbMixinSelection.class, null, "enabled", true);
+        try {
+            put(world, wall, glass);
+            for (int filter : new int[]{0x0FF, 0xFF0, 0xF0F}) {
+                com.sumirelabs.pulsar.rgb.RgbPaletteOverrides
+                    .install(new com.sumirelabs.pulsar.rgb.RgbPaletteOverrides.Values(
+                        Map.of(Blocks.GLOWSTONE.getDefaultState(), 0xFFF), Map.of(glass, filter)));
+                awaitCell(world, manager, tick, wall, 0xD000 | 0xDDD & ~filter);
+                for (int i = 0; i < 40; i++)
+                    manager.tick(tick);
+            }
+        } finally {
+            com.sumirelabs.pulsar.rgb.RgbPaletteOverrides.install(palette);
+            set(com.sumirelabs.pulsar.core.RgbMixinSelection.class, null, "enabled", false);
+            put(world, wall, Blocks.AIR.getDefaultState());
+        }
+        world.loadedEntityList.clear();
+        manager.tick(tick);
+        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Removed lamp retained light");
+    }
+    /** The quick look that leaves out dark entities and block entities never leaves out one that carries light. */
+    private static void verifyEmitterChecks(ProbeWorld world, DynamicLights manager, TickEvent.WorldTickEvent tick,
+        Player player) throws Exception {
+        BlockPos pos = new BlockPos(20, 72, 8);
+        ItemStack[] stacks = {ItemStack.EMPTY, new ItemStack(Blocks.TORCH), new ItemStack(Blocks.STONE),
+            new ItemStack(Items.LAVA_BUCKET), new ItemStack(Items.STICK)};
+        int kinds = 0, lit = 0, skipped = 0;
+        for (var name : net.minecraft.entity.EntityList.getEntityNameList()) {
+            net.minecraft.entity.Entity entity;
+            try {
+                entity = net.minecraft.entity.EntityList.createEntityByIDFromName(name, world);
+            } catch (RuntimeException needsAServer) {
+                continue;
+            }
+            if (entity == null)
+                continue; // Lightning and players have no factory.
+            entity.setPosition(20.5, 72, 8.5);
+            kinds++;
+            for (ItemStack stack : stacks)
+                for (int variant = 0; variant < 4; variant++) {
+                    boolean offhand = (variant & 1) != 0;
+                    int fire = variant < 2 ? 0 : 40;
+                    if (entity instanceof EntityItem item)
+                        item.setItem(stack);
+                    else if (entity instanceof net.minecraft.entity.item.EntityItemFrame frame)
+                        frame.getDataManager().set(frameItem(), stack);
+                    else if (entity instanceof net.minecraft.entity.EntityLivingBase living) {
+                        living.setItemStackToSlot(net.minecraft.inventory.EntityEquipmentSlot.MAINHAND,
+                            offhand ? ItemStack.EMPTY : stack);
+                        living.setItemStackToSlot(net.minecraft.inventory.EntityEquipmentSlot.OFFHAND,
+                            offhand ? stack : ItemStack.EMPTY);
+                    }
+                    if (entity instanceof net.minecraft.entity.monster.EntityEnderman enderman)
+                        enderman.setHeldBlockState(offhand ? Blocks.GLOWSTONE.getDefaultState() : null);
+                    set(net.minecraft.entity.Entity.class, entity, "fire", fire);
+                    boolean looked = DynamicLightEmitters.mayEmit(entity);
+                    int light = DynamicLightEmitters.entity(world, entity, pos, true);
+                    check(looked || light == 0, name + " with " + stack + ", variant " + variant + " was left out");
+                    if (light != 0)
+                        lit++;
+                    if (!looked)
+                        skipped++;
+                }
+        }
+        check(kinds > 70 && lit > 700 && skipped > 200,
+            "Too few cases: " + kinds + " kinds, " + lit + " lit, " + skipped + " left out");
+        // Mods add entities and block entities through the API, users through the settings.
+        var options = com.sumirelabs.pulsar.config.PulsarConfig.dynamicLights;
+        var bat = new net.minecraft.entity.passive.EntityBat(world);
+        bat.setEntityId(810);
+        bat.setPosition(20.5, 72, 8.5);
+        world.loadedEntityList.add(bat);
+        manager.tick(tick);
+        check(sources(world).isEmpty(), "Bat emitted light");
+        DynamicLightSources.registerEntity(net.minecraft.entity.passive.EntityBat.class,
+            source -> DynamicLightSources.light(7));
+        awaitLight(world, manager, tick, pos, 7);
+        world.loadedEntityList.clear();
+        manager.tick(tick);
+        options.blockEntityLightSources = true;
+        var chest = new net.minecraft.tileentity.TileEntityEnderChest();
+        chest.setPos(pos);
+        chest.setWorld(world);
+        world.loadedTileEntityList.add(chest);
+        manager.tick(tick);
+        check(sources(world).isEmpty(), "Block entity emitted light");
+        options.blockEntityLightLevels = new String[]{"minecraft:ender_chest=9"};
+        awaitLight(world, manager, tick, pos, 9);
+        options.blockEntityLightLevels = new String[0];
+        manager.tick(tick);
+        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Removed setting retained light");
+        DynamicLightSources.registerBlockEntity(net.minecraft.tileentity.TileEntityEnderChest.class,
+            source -> DynamicLightSources.light(5));
+        awaitLight(world, manager, tick, pos, 5);
+        chest.invalidate();
+        manager.tick(tick);
+        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Removed block entity retained light");
+        world.loadedTileEntityList.clear();
+        var displays = options.itemDisplayBlockEntities;
+        var shelf = new net.minecraft.tileentity.TileEntityDropper();
+        shelf.setPos(pos);
+        shelf.setWorld(world);
+        shelf.setInventorySlotContents(4, new ItemStack(Blocks.TORCH));
+        world.loadedTileEntityList.add(shelf);
+        manager.tick(tick);
+        check(sources(world).isEmpty(), "Closed inventory emitted light");
+        options.itemDisplayBlockEntities = new String[]{"minecraft:dropper"};
+        awaitLight(world, manager, tick, pos, 14);
+        options.itemDisplayBlockEntities = displays;
+        manager.tick(tick);
+        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Removed item display retained light");
+        world.loadedTileEntityList.clear();
+        var beacon = new net.minecraft.tileentity.TileEntityBeacon();
+        beacon.setPos(pos.down(DynamicLightEmitters.BEAM_SPACING));
+        beacon.setWorld(world);
+        world.loadedTileEntityList.add(beacon);
+        world.playerEntities.add(player);
+        manager.tick(tick);
+        check(sources(world).isEmpty(), "Inactive beacon emitted light");
+        set(net.minecraft.tileentity.TileEntityBeacon.class, beacon, "levels", 1);
+        awaitLight(world, manager, tick, pos, DynamicLightEmitters.BEAM_LEVEL);
+        world.playerEntities.clear();
+        world.loadedTileEntityList.clear();
+        manager.tick(tick);
+        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Removed beacon retained light");
+        options.blockEntityLightSources = false;
+    }
+    @SuppressWarnings("unchecked")
+    private static net.minecraft.network.datasync.DataParameter<ItemStack> frameItem() throws Exception {
+        var item = net.minecraft.entity.item.EntityItemFrame.class.getDeclaredField("ITEM");
+        item.setAccessible(true);
+        return (net.minecraft.network.datasync.DataParameter<ItemStack>) item.get(null);
     }
     private static void verifyDroppedItems(ProbeWorld world, DynamicLights manager, TickEvent.WorldTickEvent tick,
         Player player) throws Exception {
@@ -621,10 +922,20 @@ public final class DynamicLightProbe {
             set(com.sumirelabs.pulsar.core.RgbMixinSelection.class, null, "enabled", false);
         }
     }
-    private static int publishedCell(ProbeWorld world, BlockPos pos) throws Exception {
+    private static Object state(ProbeWorld world) throws Exception {
         var worlds = DynamicLights.class.getDeclaredField("WORLDS");
         worlds.setAccessible(true);
-        Object state = ((Map<?, ?>) worlds.get(null)).get(world);
+        return ((Map<?, ?>) worlds.get(null)).get(world);
+    }
+    /** The lights tracked since the last tick, whether or not their fields are ready. */
+    private static Map<?, ?> sources(ProbeWorld world) throws Exception {
+        Object state = state(world);
+        var sources = state.getClass().getDeclaredField("sources");
+        sources.setAccessible(true);
+        return (Map<?, ?>) sources.get(state);
+    }
+    private static int publishedCell(ProbeWorld world, BlockPos pos) throws Exception {
+        Object state = state(world);
         var visible = state.getClass().getDeclaredField("visible");
         visible.setAccessible(true);
         int value = 0;
@@ -678,20 +989,13 @@ public final class DynamicLightProbe {
         player.posZ = 8.5;
         world.playerEntities.add(player);
         awaitLight(world, manager, tick, new BlockPos(20, 72, 8), 14);
-        var worlds = DynamicLights.class.getDeclaredField("WORLDS");
-        worlds.setAccessible(true);
-        Object state = ((Map<?, ?>) worlds.get(null)).get(world);
-        var sources = state.getClass().getDeclaredField("sources");
-        sources.setAccessible(true);
-        Object source = ((Map<?, ?>) sources.get(state)).get(player.getEntityId());
+        Object source = sources(world).get(player.getEntityId());
         var pending = source.getClass().getDeclaredField("pending");
         pending.setAccessible(true);
         var published = source.getClass().getDeclaredField("field");
         published.setAccessible(true);
         // Saturating the shared worker queue must retain the last valid publication.
-        var workerField = DynamicLights.class.getDeclaredField("WORKER");
-        workerField.setAccessible(true);
-        var worker = (java.util.concurrent.ThreadPoolExecutor) workerField.get(null);
+        var worker = worker();
         var release = new java.util.concurrent.CountDownLatch(1);
         var started = new java.util.concurrent.CountDownLatch(2);
         try {

@@ -9,14 +9,17 @@ import org.spongepowered.asm.mixin.Shadow;
 
 import com.sumirelabs.pulsar.light.ContextualLightPalette;
 import com.sumirelabs.pulsar.light.ContextualLightPaletteChecks;
+import com.sumirelabs.pulsar.light.StoredBlockStates;
 
+import net.minecraft.util.BitArray;
 import net.minecraft.world.chunk.BlockStateContainer;
 import net.minecraft.world.chunk.IBlockStatePalette;
 
 @Mixin(BlockStateContainer.class)
-public abstract class MixinBlockStateContainerSamples implements ContextualLightPalette {
+public abstract class MixinBlockStateContainerSamples implements ContextualLightPalette, StoredBlockStates {
 
     @Shadow protected IBlockStatePalette palette;
+    @Shadow protected BitArray storage;
 
     @Override
     public int pulsar$lightPaletteFlags() {
@@ -25,6 +28,16 @@ public abstract class MixinBlockStateContainerSamples implements ContextualLight
             return ContextualLightPalette.CONSERVATIVE_FLAGS;
         }
         return ContextualLightPaletteChecks.flags(this.palette);
+    }
+
+    @Override
+    public long[] pulsar$words() {
+        return ((Object) this).getClass() == BlockStateContainer.class ? this.storage.getBackingLongArray() : null;
+    }
+
+    @Override
+    public Object pulsar$palette() {
+        return this.palette;
     }
 
 }

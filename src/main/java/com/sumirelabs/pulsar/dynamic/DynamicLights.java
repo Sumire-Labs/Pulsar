@@ -44,6 +44,10 @@ public final class DynamicLights {
         boolean near;
         CompletableFuture<DynamicLightField> pending;
         DynamicLightField field;
+        /** {@link DynamicLightGeometry.Sampler#sample} of the surroundings behind {@link #pending} and {@link #field}. */
+        long pendingSample, fieldSample;
+        /** {@link DynamicLightGeometry.Sampler#glance} at the surroundings behind {@link #field}, or 0. */
+        long fieldGlance;
 
     }
     /**
@@ -68,6 +72,7 @@ public final class DynamicLights {
         final Map<Integer, Source> sources = new LinkedHashMap<>();
         volatile List<DynamicLightField> visible = List.of();
         final Map<BlockKey, Integer> blockIds = new HashMap<>();
+        final DynamicLightGeometry.Sampler sampler = new DynamicLightGeometry.Sampler();
         int nextBlockId = -1;
         long tick, revision;
 
@@ -124,6 +129,8 @@ public final class DynamicLights {
                 continue;
             try {
                 DynamicLightField next = source.pending.join();
+                source.fieldSample = source.pendingSample;
+                source.fieldGlance = 0;
                 if (!next.sameLight(source.field)) {
                     source.field = next;
                     source.revision = ++state.revision;
@@ -178,7 +185,7 @@ public final class DynamicLights {
             var tiles = world.loadedTileEntityList;
             for (int i = 0; i < tiles.size(); i++) {
                 var tile = tiles.get(i);
-                if (tile.isInvalid())
+                if (!DynamicLightEmitters.mayEmit(tile) || tile.isInvalid())
                     continue;
                 if (tile instanceof net.minecraft.tileentity.TileEntityPiston piston) {
                     BlockPos pos = tile.getPos();
@@ -193,7 +200,7 @@ public final class DynamicLights {
                 } else if (tile instanceof net.minecraft.tileentity.TileEntityBeacon beacon) {
                     for (var light : DynamicLightEmitters.beam(world, beacon, rgb))
                         changed |= track(state, present, blockId(state, light.pos(), 1), light.pos(), light.emission());
-                } else if (DynamicLightEmitters.mayEmit(tile)) {
+                } else {
                     BlockPos pos = DynamicLightEmitters.blockEntityPos(world, tile);
                     int emission = DynamicLightEmitters.blockEntity(world, tile, pos, rgb);
                     if (emission != 0)
@@ -235,9 +242,15 @@ public final class DynamicLights {
             if (WORKER.getQueue().remainingCapacity() == 0)
                 break;
             try {
-                var snapshot = DynamicLightGeometry.capture(world, source.pos, source.emission,
-                    RgbMixinSelection.rgbEnabled());
-                source.pending = CompletableFuture.supplyAsync(snapshot::propagate, WORKER);
+                if (source.dirty || !unchanged(state.sampler, world, source, rgb)) {
+                    var snapshot = state.sampler.capture(world, source.pos, source.emission, rgb);
+                    source.pendingSample = snapshot.sample();
+                    source.pending = CompletableFuture.supplyAsync(
+                        DynamicLightNetwork.hasReceiver(world, source.pos.getX(), source.pos.getZ())
+                            ? snapshot::propagateForClients
+                            : snapshot::propagate,
+                        WORKER);
+                }
             } catch (RuntimeException exception) {
                 if (source.field != null) {
                     source.field = null;
@@ -267,7 +280,8 @@ public final class DynamicLights {
     private static boolean trackEntity(State state, Set<Integer> present, World world,
         net.minecraft.entity.Entity entity,
         PulsarConfig.DynamicLights options, boolean rgb) {
-        if (entity.isDead || entity.world != world || entity instanceof EntityPlayer)
+        if (entity.isDead || entity.world != world || entity instanceof EntityPlayer
+            || !DynamicLightEmitters.mayEmit(entity))
             return false;
         BlockPos pos = new BlockPos(entity.posX, entity.posY + entity.height * .5, entity.posZ);
         if (world.getChunkProvider().getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4) == null)
@@ -282,6 +296,18 @@ public final class DynamicLights {
             emission = DynamicLightField.merge(emission,
                 DynamicLightEmitters.dimmed(DynamicLightGeometry.fireEmission(world, pos, rgb), explosive));
         return emission != 0 && track(state, present, entity.getEntityId(), pos, emission);
+    }
+    /** Whether the worker would only repeat the field of a light that stands still, as it nearly always would. */
+    private static boolean unchanged(DynamicLightGeometry.Sampler sampler, World world, Source source, boolean rgb) {
+        if (source.field == null)
+            return false;
+        long glance = sampler.glance(world, source.pos, source.emission, rgb);
+        if (glance != 0 && glance == source.fieldGlance)
+            return true;
+        if (sampler.sample(world, source.pos, source.emission, rgb) != source.fieldSample)
+            return false;
+        source.fieldGlance = sampler.positional() ? 0 : glance;
+        return true;
     }
     /** Block sources have no entity ID; give each position and kind a stable negative one. */
     private static int blockId(State state, BlockPos pos, int kind) {
