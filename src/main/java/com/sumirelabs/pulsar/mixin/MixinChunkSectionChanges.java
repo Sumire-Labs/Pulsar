@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.Unique;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.sumirelabs.pulsar.Pulsar;
 import com.sumirelabs.pulsar.light.ChunkLightHelper;
 import com.sumirelabs.pulsar.light.PulsarChunk;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
@@ -116,6 +117,9 @@ public abstract class MixinChunkSectionChanges {
             // so the recheck sees the materialized nibble.
             // Server sampling was already requested above; enqueue only the lanes.
             manager.queueSampledBlockChange(pos.getX(), pos.getY(), pos.getZ());
+            // checkLight stays silent when only the faces that let light pass changed.
+            if (this.world.isRemote)
+                Pulsar.proxy.clientLightBlockChanged(this.world, pos.getX(), pos.getY(), pos.getZ());
         }
     }
 

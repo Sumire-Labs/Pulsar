@@ -8,11 +8,13 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import com.sumirelabs.pulsar.config.PulsarConfig;
 import com.sumirelabs.pulsar.light.PulsarChunk;
+import com.sumirelabs.pulsar.light.RenderBounds;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
 import com.sumirelabs.pulsar.util.CoordinateUtils;
 import com.sumirelabs.pulsar.util.WorldUtil;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 
@@ -31,6 +33,7 @@ public final class RgbClient {
     public static volatile boolean vanillaRendered, celeritasRendered;
     private static volatile float skyScale = 1;
     private static final ConcurrentHashMap<Long, Chunk> REFRESH = new ConcurrentHashMap<>();
+    private static final RgbOpenedCells OPENED = new RgbOpenedCells();
     // A section and its sampling border normally touch at most 3 x 3 chunk columns.
     private static final class MeshViews {
 
@@ -91,6 +94,7 @@ public final class RgbClient {
         if (owner == world) {
             VIEWS.clear();
             REFRESH.clear();
+            OPENED.clear();
             owner = null;
             active = false;
             skyActive = false;
@@ -103,6 +107,7 @@ public final class RgbClient {
         if (owner != world) {
             VIEWS.clear();
             REFRESH.clear();
+            OPENED.clear();
             owner = world;
             active = false;
             skyActive = false;
@@ -157,6 +162,7 @@ public final class RgbClient {
                 return;
             if (owner != mc.world) {
                 VIEWS.clear();
+                OPENED.clear();
                 owner = mc.world;
             }
             Chunk chunk = mc.world.getChunkProvider().getLoadedChunk(packet.x, packet.z);
@@ -189,6 +195,7 @@ public final class RgbClient {
                 ? null
                 : packet.sky ? (skyActive ? rendered.skyRgb : null) : (active ? rendered.rgb : null);
             refresh(chunk);
+            OPENED.received(chunk.x, chunk.z);
             if (packet.sky)
                 skyActive = true;
             else
@@ -249,76 +256,53 @@ public final class RgbClient {
         return new SWMRNibbleArray(snapshot.canonicalSection(i));
     }
 
-    /**
-     * The local player removed a block. Its light is the server's to compute and arrives a few ticks later;
-     * until then the opened cell would stay as dark as the solid block was, which shows as a black flash on the
-     * faces around it and as black break particles. Give the cell what one step of propagation from its
-     * neighbours gives. The next snapshot from the server replaces it.
-     */
-    public static void predictOpened(World world, net.minecraft.util.math.BlockPos pos) {
-        if (world != owner || !active && !skyActive || computesColors(world))
+    /** A block changed how light passes a cell. Its light from the server arrives some ticks later. */
+    public static void blockChanged(World world, int x, int y, int z) {
+        if (world == owner && (active || skyActive) && !computesColors(world)
+            && Minecraft.getMinecraft().isCallingFromMinecraftThread())
+            OPENED.add(new BlockPos(x, y, z), System.nanoTime());
+    }
+    /** Called before each frame, after the packets and ticks it shows, so an opened cell is never drawn dark. */
+    public static void lightOpenedCells() {
+        if (owner != null
+            && OPENED.light(owner, (x, z) -> VIEWS.get(viewKey(x, z)), RgbClient::drawOpened, System.nanoTime()))
+            RgbShaderRuntime.update(owner);
+    }
+    private static void drawOpened(Chunk chunk, RgbSnapshot next, boolean sky) {
+        View view = VIEWS.get(viewKey(chunk.x, chunk.z));
+        RgbSnapshot drawn = sky ? view.skyRgb : view.rgb;
+        if (next == drawn)
             return;
-        int opacity = world.getBlockState(pos).getLightOpacity(world, pos);
-        if (opacity >= 15)
-            return;
-        int x = pos.getX(), y = pos.getY(), z = pos.getZ();
-        Chunk chunk = world.getChunkProvider().getLoadedChunk(x >> 4, z >> 4);
-        View view = VIEWS.get(viewKey(x >> 4, z >> 4));
-        if (chunk == null || view == null || view.chunk != chunk)
-            return;
+        World world = chunk.getWorld();
         var height = WorldUtil.getHeightContext(world);
+        PulsarChunk light = (PulsarChunk) chunk;
+        SWMRNibbleArray[] nibbles = (sky ? light.pulsar$getSkyNibbles() : light.pulsar$getBlockNibbles()).clone();
+        long[] bounds = new long[nibbles.length];
         boolean changed = false;
-        for (int lane = 0; lane < 2; lane++) {
-            boolean sky = lane == 1;
-            RgbSnapshot snapshot = sky ? view.skyRgb : view.rgb;
-            if (snapshot == null || !(sky ? skyActive : active))
+        for (int s = 0; s < nibbles.length; s++) {
+            bounds[s] = next.changedBounds(drawn, s);
+            if (bounds[s] < 0)
                 continue;
-            int rgb = snapshot.get(x, y, z), level = snapshot.canonical(x, y, z);
-            int r = RgbLight.channel(rgb, 0), g = RgbLight.channel(rgb, 1), b = RgbLight.channel(rgb, 2);
-            int before = rgb << 4 | level;
-            for (net.minecraft.util.EnumFacing side : net.minecraft.util.EnumFacing.VALUES) {
-                int nx = x + side.getXOffset(), ny = y + side.getYOffset(), nz = z + side.getZOffset();
-                View near = (nx >> 4) == (x >> 4) && (nz >> 4) == (z >> 4)
-                    ? view
-                    : VIEWS.get(viewKey(nx >> 4, nz >> 4));
-                RgbSnapshot from = near == null ? null : sky ? near.skyRgb : near.rgb;
-                if (from == null)
-                    continue;
-                int light = from.get(nx, ny, nz), nearLevel = from.canonical(nx, ny, nz);
-                // Full skylight falls straight down without fading.
-                int loss = sky && side == net.minecraft.util.EnumFacing.UP && nearLevel == 15 && opacity == 0
-                    ? 0
-                    : Math.max(1, opacity);
-                r = Math.max(r, RgbLight.channel(light, 0) - loss);
-                g = Math.max(g, RgbLight.channel(light, 1) - loss);
-                b = Math.max(b, RgbLight.channel(light, 2) - loss);
-                level = Math.max(level, nearLevel - loss);
-            }
-            int after = r << 8 | g << 4 | b;
-            if ((after << 4 | level) == before)
-                continue;
-            RgbSnapshot predicted = snapshot.withCell(x, y, z, after, level);
-            int section = (y >> 4) - predicted.minSection;
-            SWMRNibbleArray[] current = sky
-                ? ((PulsarChunk) chunk).pulsar$getSkyNibbles()
-                : ((PulsarChunk) chunk).pulsar$getBlockNibbles();
-            if (current == null || section < 0 || section >= current.length)
-                continue;
-            SWMRNibbleArray[] nibbles = current.clone();
-            nibbles[section] = canonicalNibble(chunk, height, predicted, section, sky);
-            if (sky) {
-                ((RgbChunk) chunk).pulsar$setRgbSkySnapshot(predicted);
-                ((PulsarChunk) chunk).pulsar$setSkyNibbles(nibbles);
-            } else {
-                ((RgbChunk) chunk).pulsar$setRgbSnapshot(predicted);
-                ((PulsarChunk) chunk).pulsar$setBlockNibbles(nibbles);
-            }
+            nibbles[s] = canonicalNibble(chunk, height, next, s, sky);
             changed = true;
         }
-        if (changed) {
-            refresh(chunk);
-            world.markBlockRangeForRenderUpdate(x - 1, y - 1, z - 1, x + 1, y + 1, z + 1);
+        if (!changed)
+            return;
+        if (sky) {
+            ((RgbChunk) chunk).pulsar$setRgbSkySnapshot(next);
+            light.pulsar$setSkyNibbles(nibbles);
+        } else {
+            ((RgbChunk) chunk).pulsar$setRgbSnapshot(next);
+            light.pulsar$setBlockNibbles(nibbles);
         }
+        refresh(chunk);
+        for (int s = 0; s < bounds.length; s++)
+            if (bounds[s] >= 0) {
+                int x = chunk.x << 4, y = next.minSection + s << 4, z = chunk.z << 4;
+                world.markBlockRangeForRenderUpdate(x + RenderBounds.minX(bounds[s]), y + RenderBounds.minY(bounds[s]),
+                    z + RenderBounds.minZ(bounds[s]), x + RenderBounds.maxX(bounds[s]),
+                    y + RenderBounds.maxY(bounds[s]), z + RenderBounds.maxZ(bounds[s]));
+            }
     }
 
     public static void chunkRead(Chunk chunk) {

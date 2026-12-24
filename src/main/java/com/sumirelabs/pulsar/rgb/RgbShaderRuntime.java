@@ -93,6 +93,11 @@ public final class RgbShaderRuntime {
             fail(failure);
         }
     }
+    /** Uploads light that changed after the last tick. Only a tick switches between shaders and tinted meshes. */
+    static void update(World world) {
+        if (active())
+            atlas().tick(world);
+    }
     private static void fail(Throwable failure) {
         active = false;
         if (!warned) {

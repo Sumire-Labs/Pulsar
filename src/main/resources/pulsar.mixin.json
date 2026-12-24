@@ -87,7 +87,6 @@
     "MixinRgbHandRenderer",
     "MixinRgbParticle",
     "MixinRgbParticleManager",
-    "MixinRgbDigPrediction",
     "MixinRgbDynamicBuffer",
     "MixinRgbVertexUploader",
     "MixinRgbLightmapState",

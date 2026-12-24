@@ -219,7 +219,7 @@ public final class LightInfo {
     }
 
     /** A full-strength sky column crosses both the upper cell's bottom face and the lower cell's top face. */
-    static boolean canExtrudeDirectSky(final int level, final int above, final int below) {
+    public static boolean canExtrudeDirectSky(final int level, final int above, final int below) {
         final int exitLoss = above & ((above & DYNAMIC) != 0 ? SKY_BOTTOM_ATTENUATES : OPACITY_MASK);
         final int entryLoss = below & ((below & DYNAMIC) != 0 ? SKY_TOP_ATTENUATES : OPACITY_MASK);
         return LightAttenuation.canExtrudeDirectSky(level, exitLoss, entryLoss);

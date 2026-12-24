@@ -54,8 +54,10 @@ class MultipartMixinCompatibilityTest {
             assertEquals(0, child.exitValue(), output);
             assertTrue(output.contains("MULTIPART_PASS mode=" + mode), output);
             if (!mode.equals("SCALAR"))
-                assertTrue(output.contains("RGB_CLIENT_COLORS_PASS") && output.contains("RGB_CLIENT_SKY_PASS"), output);
-            output.lines().filter(line -> line.contains("MULTIPART_PASS") || line.contains("RGB_CLIENT_"))
+                assertTrue(output.contains("RGB_CLIENT_COLORS_PASS") && output.contains("RGB_CLIENT_SKY_PASS")
+                    && output.contains("RGB_OPENED_CELLS_PASS"), output);
+            output.lines().filter(line -> line.contains("MULTIPART_PASS") || line.contains("RGB_CLIENT_")
+                || line.contains("RGB_OPENED_"))
                 .forEach(System.out::println);
         }
     }
