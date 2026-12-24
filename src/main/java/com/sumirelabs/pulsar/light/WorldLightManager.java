@@ -28,10 +28,13 @@ import com.sumirelabs.pulsar.util.SnapshotChunkMap;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
 import com.sumirelabs.pulsar.util.WorldUtil;
 
+import net.minecraft.block.BlockEventData;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.network.play.server.SPacketBlockAction;
 import net.minecraft.network.play.server.SPacketChunkData;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.management.PlayerChunkMapEntry;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.EnumSkyBlock;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
@@ -76,6 +79,9 @@ public final class WorldLightManager {
     }
     private final DeferredChunkUpdates<DeferredPacket> deferredChunkUpdates = new DeferredChunkUpdates<>();
     private boolean releasingChunkPackets;
+    // Only of chunks in deferredChunkUpdates: a release that removes a chunk there sends its events.
+    private final HeldBlockEvents<BlockEventData> heldBlockEvents = new HeldBlockEvents<>();
+    private long blockEventTick = -1L;
     // Owner-thread recovery of chunks whose lighting failed. See recoverFailedLight().
     private static final int MAX_AUTOMATIC_RELIGHTS = 3;
     private static final long FAILED_RELIGHT_DELAY_TICKS = 20L;
@@ -216,6 +222,7 @@ public final class WorldLightManager {
         this.deferredLightChecks.removeChunk(cx, cz);
         this.clientRenderUpdates.remove(CoordinateUtils.getChunkKey(cx, cz));
         this.deferredChunkUpdates.remove(CoordinateUtils.getChunkKey(cx, cz));
+        this.heldBlockEvents.remove(CoordinateUtils.getChunkKey(cx, cz));
         if (this.deferredInitialChunkSends != null)
             this.deferredInitialChunkSends.remove(CoordinateUtils.getChunkKey(cx, cz));
         this.deferredRelightRefreshes.remove(CoordinateUtils.getChunkKey(cx, cz));
@@ -702,6 +709,41 @@ public final class WorldLightManager {
         } finally {
             this.releasingChunkPackets = wasReleasing;
         }
+        // Only now: an event may look at blocks of another chunk released in this round.
+        this.heldBlockEvents.release(key -> this.deferredChunkUpdates.get(key) != null, this::sendHeldBlockEvent);
+    }
+
+    /**
+     * Whether the chunk at a position still holds back block changes, which a block event there has to follow.
+     * Changes that wait for no light leave now, so the event follows them within its tick, as it does in vanilla.
+     */
+    public boolean holdsBlockChanges(final BlockPos pos) {
+        final long key = CoordinateUtils.getChunkKey(pos.getX() >> 4, pos.getZ() >> 4);
+        if (this.deferredChunkUpdates.get(key) == null)
+            return false;
+        final long tick = this.world.getTotalWorldTime();
+        if (this.blockEventTick != tick) {
+            this.blockEventTick = tick; // Once for all events of a tick.
+            this.releaseChunkPacketUpdates((WorldServer) this.world);
+        }
+        return this.deferredChunkUpdates.get(key) != null;
+    }
+
+    /** Sends a block event after the changes of its chunk. Call only while it {@link #holdsBlockChanges}. */
+    public void holdBlockEvent(final BlockEventData event) {
+        final BlockPos pos = event.getPosition();
+        this.heldBlockEvents.hold(CoordinateUtils.getChunkKey(pos.getX() >> 4, pos.getZ() >> 4), event);
+    }
+
+    private void sendHeldBlockEvent(final BlockEventData event) {
+        final BlockPos pos = event.getPosition();
+        final Chunk chunk = this.getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4);
+        // The client does not check the block, so an event must not reach the one that has replaced its own.
+        if (chunk == null || chunk.getBlockState(pos).getBlock() != event.getBlock())
+            return;
+        this.world.getMinecraftServer().getPlayerList().sendToAllNearExcept(null, pos.getX(), pos.getY(), pos.getZ(),
+            64.0D, this.world.provider.getDimension(),
+            new SPacketBlockAction(pos, event.getBlock(), event.getEventID(), event.getEventParameter()));
     }
 
     /** Wait only for batches already present at the sampling boundary after this packet.
@@ -1512,6 +1554,7 @@ public final class WorldLightManager {
         this.deferredLightChecks.clear();
         this.clientRenderUpdates.clear();
         this.deferredChunkUpdates.clear();
+        this.heldBlockEvents.clear();
         this.automaticRelights.clear();
         this.failedRelightAt.clear();
         if (this.deferredInitialChunkSends != null)

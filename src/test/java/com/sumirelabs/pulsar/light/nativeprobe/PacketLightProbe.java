@@ -141,6 +141,7 @@ public final class PacketLightProbe {
         verifyDenseRemovalAcrossPacketBoundary(true);
         verifySkyOnlySection();
         verifyLateNeighbour();
+        BlockEventProbe.verify();
         if (!Boolean.getBoolean("issue24.sponge") && !Boolean.getBoolean("pulsar.overwrittenChunkUpdate"))
             verifyCanonicalInitialSync();
         System.out.println("PACKET_SCALAR_SEAMS_PASS cases=2");
@@ -410,7 +411,7 @@ public final class PacketLightProbe {
     }
 
     /** Deterministic server queues. The fixture advances each worker explicitly through drain(). */
-    private static WorldLightManager manualBlockManager(ClientWorld world) throws Exception {
+    static WorldLightManager manualBlockManager(World world) throws Exception {
         setField(world, World.class, "isRemote", true);
         try {
             return new WorldLightManager(world, false, true);
@@ -568,7 +569,7 @@ public final class PacketLightProbe {
         return world(sky, WorldServer.class);
     }
 
-    private static <T extends World> T world(boolean sky, Class<T> type) throws Exception {
+    static <T extends World> T world(boolean sky, Class<T> type) throws Exception {
         T world = allocate(type);
         var provider = World.class.getDeclaredField("provider");
         provider.setAccessible(true);
