@@ -5,6 +5,20 @@ All notable changes to Pulsar are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.2-release] - 2026-12-24
+
+### Bug Fixes
+
+- **light**: Send block events after the block changes they follow ([`742231f`](https://github.com/Sumire-Labs/Pulsar/commit/742231f648ea0749c33fa2e8ca136ccbe0617670))
+- **rgb**: Stop opened blocks and new multiblocks from flashing black ([`f6a6890`](https://github.com/Sumire-Labs/Pulsar/commit/f6a68901e6365dea1bf8795f1399c00a10c5532f))
+
+### Performance
+
+- **dynamic**: Halve the server tick of moving lights ([`655f253`](https://github.com/Sumire-Labs/Pulsar/commit/655f25318c391c7f4a451953c6cd5023e1cd7932))
+
+**Full Changelog**: https://github.com/Sumire-Labs/Pulsar/compare/0.8.1-release...0.8.2-release
+
+
 ## [0.8.1-release] - 2026-12-22
 
 ### Features
