@@ -50,6 +50,35 @@ class DynamicLightFieldTest {
         assertEquals(DynamicLightField.BLOCKED, pure.visualLoss(index(radius, 0, 0, 0), 0));
     }
     @Test
+    void everyClientReceivesTheBytesTheWorkerPrepared() throws Exception {
+        var field = DynamicLightField.propagate(4, 70, -9, 6, 0xEFA8, air(6), new byte[DynamicLightField.cube(6)]);
+        byte[] prepared = field.compressed(), raw = field.packetData(), read = new byte[raw.length + 1];
+        var inflater = new java.util.zip.Inflater();
+        inflater.setInput(prepared);
+        assertEquals(raw.length, inflater.inflate(read));
+        assertTrue(inflater.finished());
+        inflater.end();
+        assertArrayEquals(raw, Arrays.copyOf(read, raw.length));
+        for (int client = 0; client < 2; client++) {
+            var packet = new DynamicLightPacket();
+            packet.mode = DynamicLights.Mode.GAMEPLAY;
+            packet.source = client;
+            packet.field = field;
+            var buffer = Unpooled.buffer();
+            try {
+                packet.toBytes(buffer);
+                byte[] sent = new byte[prepared.length];
+                buffer.skipBytes(buffer.readableBytes() - sent.length - Integer.BYTES);
+                assertEquals(sent.length, buffer.readInt());
+                buffer.readBytes(sent);
+                assertArrayEquals(prepared, sent);
+            } finally {
+                buffer.release();
+            }
+        }
+        assertSame(prepared, field.compressed());
+    }
+    @Test
     void bothHandsCombinePerChannelAndLightDecaysInAllDirections() {
         int emission = DynamicLightField.merge(0xEE40, 0x9009);
         assertEquals(0xEE49, emission);

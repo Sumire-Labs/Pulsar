@@ -34,20 +34,8 @@ public final class DynamicLightPacket implements IMessage {
             return;
         out.writeInt(field.x).writeInt(field.y).writeInt(field.z).writeByte(field.radius)
             .writeBoolean(field.hasVisualData());
-        byte[] raw = field.packetData();
-        Deflater deflater = new Deflater(Deflater.BEST_SPEED);
-        try {
-            deflater.setInput(raw);
-            deflater.finish();
-            int lengthIndex = out.writerIndex();
-            out.writeInt(0);
-            byte[] buffer = new byte[4096];
-            while (!deflater.finished())
-                out.writeBytes(buffer, 0, deflater.deflate(buffer));
-            out.setInt(lengthIndex, out.writerIndex() - lengthIndex - Integer.BYTES);
-        } finally {
-            deflater.end();
-        }
+        byte[] compressed = field.compressed();
+        out.writeInt(compressed.length).writeBytes(compressed);
     }
     public void fromBytes(ByteBuf in) {
         session = in.readLong();
