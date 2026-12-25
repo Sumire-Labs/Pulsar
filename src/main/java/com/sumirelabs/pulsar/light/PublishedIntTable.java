@@ -4,21 +4,28 @@
 
 package com.sumirelabs.pulsar.light;
 
-import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.Arrays;
 import java.util.function.IntConsumer;
 
-/** Single-writer primitive table. A slot's key never changes after release publication. */
+/**
+ * Single-writer primitive table that other threads read without a lock. A slot's key never changes once it is set, and
+ * a rebuilt table is published whole. A reader that overlaps a write may still find what was there before it, but never
+ * another key's value. Values are stored plainly, so they must be immutable with final fields, as records are.
+ */
 final class PublishedIntTable<V> {
 
+    /** Key of a free slot; never a block position. */
+    private static final int FREE = Integer.MIN_VALUE;
     private static final Object REMOVED = new Object();
     private static final class Table {
 
         final int[] keys;
-        // Readers load a slot without a lock; lazySet publishes it in order, as a release store does.
-        final AtomicReferenceArray<Object> values;
+        // Not an AtomicReferenceArray: some virus scanners flag jars that use one (CVE-2012-0507).
+        final Object[] values;
         Table(int capacity) {
             keys = new int[capacity];
-            values = new AtomicReferenceArray<>(capacity);
+            Arrays.fill(keys, FREE);
+            values = new Object[capacity];
         }
 
     }
@@ -36,39 +43,43 @@ final class PublishedIntTable<V> {
     @SuppressWarnings("unchecked")
     V get(int key) {
         Table current = table;
-        int mask = current.values.length() - 1;
+        int[] keys = current.keys;
+        int mask = keys.length - 1;
         for (int slot = hash(key) & mask;; slot = (slot + 1) & mask) {
-            Object value = current.values.get(slot);
-            if (value == null)
-                return null;
-            // Acquire the value before reading its immutable key. Deleted slots
-            // keep both their key and their place in the probe chain.
-            if (current.keys[slot] == key)
+            int found = keys[slot];
+            if (found == key) {
+                Object value = current.values[slot];
                 return value == REMOVED ? null : (V) value;
+            }
+            // Deleted slots keep both their key and their place in the probe chain.
+            if (found == FREE)
+                return null;
         }
     }
 
     void put(int key, V value) {
         if (value == null)
             throw new NullPointerException("value");
+        if (key == FREE)
+            throw new IllegalArgumentException("key");
         Table current = table;
-        if ((used + 1) * 4 >= current.values.length() * 3) {
-            current = rebuild(
-                size * 2 < current.values.length() ? current.values.length() : current.values.length() * 2);
+        if ((used + 1) * 4 >= current.keys.length * 3) {
+            current = rebuild(size * 2 < current.keys.length ? current.keys.length : current.keys.length * 2);
         }
-        int mask = current.values.length() - 1;
+        int mask = current.keys.length - 1;
         for (int slot = hash(key) & mask;; slot = (slot + 1) & mask) {
-            Object previous = current.values.get(slot);
-            if (previous == null) {
+            int found = current.keys[slot];
+            if (found == FREE) {
+                current.values[slot] = value;
                 current.keys[slot] = key;
-                current.values.lazySet(slot, value);
                 used++;
                 size++;
                 return;
             }
-            if (current.keys[slot] == key) {
-                current.values.lazySet(slot, value);
-                if (previous == REMOVED)
+            if (found == key) {
+                boolean removed = current.values[slot] == REMOVED;
+                current.values[slot] = value;
+                if (removed)
                     size++;
                 return;
             }
@@ -77,14 +88,14 @@ final class PublishedIntTable<V> {
 
     void remove(int key) {
         Table current = table;
-        int mask = current.values.length() - 1;
+        int mask = current.keys.length - 1;
         for (int slot = hash(key) & mask;; slot = (slot + 1) & mask) {
-            Object previous = current.values.get(slot);
-            if (previous == null)
+            int found = current.keys[slot];
+            if (found == FREE)
                 return;
-            if (current.keys[slot] == key) {
-                if (previous != REMOVED) {
-                    current.values.lazySet(slot, REMOVED);
+            if (found == key) {
+                if (current.values[slot] != REMOVED) {
+                    current.values[slot] = REMOVED;
                     size--;
                 }
                 return;
@@ -94,15 +105,15 @@ final class PublishedIntTable<V> {
 
     private Table rebuild(int capacity) {
         Table old = table, next = new Table(capacity);
-        for (int i = 0; i < old.values.length(); i++) {
-            Object value = old.values.get(i);
+        for (int i = 0; i < old.keys.length; i++) {
+            Object value = old.values[i];
             if (value == null || value == REMOVED)
                 continue;
             int slot = hash(old.keys[i]) & (capacity - 1);
-            while (next.values.get(slot) != null)
+            while (next.keys[slot] != FREE)
                 slot = (slot + 1) & (capacity - 1);
             next.keys[slot] = old.keys[i];
-            next.values.lazySet(slot, value);
+            next.values[slot] = value;
         }
         used = size;
         table = next;
@@ -118,10 +129,11 @@ final class PublishedIntTable<V> {
 
     void forEachKey(IntConsumer consumer) {
         Table current = table;
-        for (int i = 0; i < current.values.length(); i++) {
-            Object value = current.values.get(i);
-            if (value != null && value != REMOVED)
-                consumer.accept(current.keys[i]);
+        for (int i = 0; i < current.keys.length; i++) {
+            int key = current.keys[i];
+            Object value = current.values[i];
+            if (key != FREE && value != null && value != REMOVED)
+                consumer.accept(key);
         }
     }
 
