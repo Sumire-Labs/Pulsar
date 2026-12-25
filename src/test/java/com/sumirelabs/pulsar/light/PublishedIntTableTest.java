@@ -34,8 +34,8 @@ class PublishedIntTableTest {
             assertEquals(expected.get(key), actual.get(key));
             assertEquals(expected.size(), actual.size());
         }
-        actual.put(Integer.MIN_VALUE, 1);
-        expected.put(Integer.MIN_VALUE, 1);
+        actual.put(Integer.MIN_VALUE + 1, 1);
+        expected.put(Integer.MIN_VALUE + 1, 1);
         actual.put(Integer.MAX_VALUE, 2);
         expected.put(Integer.MAX_VALUE, 2);
         var keys = new HashSet<Integer>();
@@ -44,6 +44,8 @@ class PublishedIntTableTest {
         expected.forEach((k, v) -> assertEquals(v, actual.get(k)));
         keys.forEach(actual::remove);
         assertTrue(actual.isEmpty());
+        assertNull(actual.get(Integer.MIN_VALUE));
+        assertThrows(IllegalArgumentException.class, () -> actual.put(Integer.MIN_VALUE, 1));
     }
 
     @Test

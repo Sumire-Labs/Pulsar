@@ -9,30 +9,22 @@ import com.sumirelabs.pulsar.util.ByteArrays;
 /** All three channels become visible together through a single volatile chunk reference. */
 public final class RgbSnapshot {
 
-    private static final byte[] FULL = new byte[2048];
-    static {
-        java.util.Arrays.fill(FULL, (byte) 0xFF);
-    }
     // Immutable constant planes are shared across chunks, never live SWMR storage.
-    private static final java.util.concurrent.atomic.AtomicReferenceArray<byte[]> CONSTANTS = new java.util.concurrent.atomic.AtomicReferenceArray<>(
-        16);
+    private static final byte[][] CONSTANTS = new byte[16][2048];
     static {
-        CONSTANTS.set(15, FULL);
+        for (int level = 0; level < 16; level++)
+            java.util.Arrays.fill(CONSTANTS[level], (byte) (level * 17));
     }
+    private static final byte[] FULL = CONSTANTS[15];
     static byte[] saturatedPlane() {
         return FULL;
     }
     static int constantLevel(byte[] owned) {
         int level = owned[0] & 15;
-        return CONSTANTS.get(level) == owned ? level : -1;
+        return CONSTANTS[level] == owned ? level : -1;
     }
     static byte[] constantPlane(int level) {
-        byte[] plane = CONSTANTS.get(level);
-        if (plane != null)
-            return plane;
-        plane = new byte[2048];
-        java.util.Arrays.fill(plane, (byte) (level * 17));
-        return CONSTANTS.compareAndSet(level, null, plane) ? plane : CONSTANTS.get(level);
+        return CONSTANTS[level];
     }
     public final int minSection;
     public final long revision;
@@ -244,18 +236,9 @@ public final class RgbSnapshot {
             return null;
         int value = live[0] & 255;
         if ((value & 15) == value >>> 4) {
-            int level = value & 15;
-            byte[] cached = CONSTANTS.get(level);
-            if (cached != null) {
-                if (ByteArrays.equals(live, cached))
-                    return cached;
-            } else {
-                for (byte b : live)
-                    if ((b & 255) != value)
-                        return frozen ? live : live.clone();
-                byte[] owned = frozen ? live : live.clone();
-                return CONSTANTS.compareAndSet(level, null, owned) ? owned : CONSTANTS.get(level);
-            }
+            byte[] constant = CONSTANTS[value & 15];
+            if (ByteArrays.equals(live, constant))
+                return constant;
         }
         return frozen ? live : live.clone();
     }
