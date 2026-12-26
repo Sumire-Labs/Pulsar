@@ -5,6 +5,15 @@ All notable changes to Pulsar are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.4-release] - 2026-12-26
+
+### Bug Fixes
+
+- **dynamic**: Stop lights from holding chunks and loading them again ([`faf82af`](https://github.com/Sumire-Labs/Pulsar/commit/faf82afff449fe280dd2b39a29080e10fda53a34))
+
+**Full Changelog**: https://github.com/Sumire-Labs/Pulsar/compare/0.8.3-release...0.8.4-release
+
+
 ## [0.8.3-release] - 2026-12-26
 
 ### Refactor
