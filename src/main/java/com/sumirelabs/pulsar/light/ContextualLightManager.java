@@ -17,6 +17,7 @@ import com.sumirelabs.pulsar.compat.MultipartLightBridge;
 import com.sumirelabs.pulsar.config.PulsarConfig;
 import com.sumirelabs.pulsar.light.engine.LightInfo;
 import com.sumirelabs.pulsar.util.CoordinateUtils;
+import com.sumirelabs.pulsar.util.LoadedChunks;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
 
 import net.minecraft.block.state.IBlockState;
@@ -524,6 +525,7 @@ public final class ContextualLightManager {
             fluid = null;
         if (block != null || fluid != null) {
             this.hasContextualSources = true;
+            final boolean unloading = entry.chunk.unloadQueued;
             try {
                 if (block != null)
                     blockInfo = LightInfo.sampleContextual(blockInfo, block, this.world, samplePos, worldX, y, worldZ);
@@ -545,6 +547,8 @@ public final class ContextualLightManager {
                     entry.snapshot.initialize(key, block, block == null ? 0 : LightInfo.of(block),
                         fluid, fluid == null ? 0 : LightInfo.of(fluid));
                 return 0;
+            } finally {
+                LoadedChunks.restoreUnload(entry.chunk, unloading);
             }
         }
         if (entry.retries != null) {

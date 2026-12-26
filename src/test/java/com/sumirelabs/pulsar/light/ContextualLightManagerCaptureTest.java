@@ -164,6 +164,30 @@ class ContextualLightManagerCaptureTest {
     }
 
     @Test
+    void askingForLightDoesNotCancelAnUnload() {
+        pollingLimit(10);
+        var block = new TileLightBlock();
+        var chunk = tileChunk(block, 0, 1);
+        var manager = new ContextualLightManager(null, WorldHeightContext.VANILLA);
+        manager.load(chunk);
+        for (boolean broken : new boolean[]{false, true}) {
+            chunk.unloadQueued = true;
+            int before = block.calls;
+            block.callback = () -> {
+                // What looking up the tile entity through the world does.
+                chunk.unloadQueued = false;
+                if (broken)
+                    throw new IllegalStateException("forming");
+            };
+            manager.request(0, 64, 0);
+            manager.flushSamples((x, y, z, lanes) -> {
+            });
+            assertTrue(block.calls > before);
+            assertTrue(chunk.unloadQueued, "Broken: " + broken);
+        }
+    }
+
+    @Test
     void firstCaptureFailureRetriesEvenWithoutATileOrPolling() {
         var block = new TileLightBlock();
         block.failure = new IllegalStateException("forming");

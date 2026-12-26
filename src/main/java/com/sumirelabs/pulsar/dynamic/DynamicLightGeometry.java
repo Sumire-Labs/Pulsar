@@ -9,6 +9,7 @@ import com.sumirelabs.pulsar.light.engine.LightInfo;
 import com.sumirelabs.pulsar.rgb.RgbLightAccess;
 import com.sumirelabs.pulsar.rgb.RgbPaletteOverrides;
 import com.sumirelabs.pulsar.rgb.RgbSettings;
+import com.sumirelabs.pulsar.util.LoadedChunks;
 import com.sumirelabs.pulsar.util.WorldUtil;
 
 import net.minecraft.block.Block;
@@ -167,7 +168,7 @@ final class DynamicLightGeometry {
             long hash = mix(start(source, emission), rgb ? RgbPaletteOverrides.current().generation : 0);
             for (int cz = (source.getZ() - REACH) >> 4; cz <= (source.getZ() + REACH) >> 4; cz++)
                 for (int cx = (source.getX() - REACH) >> 4; cx <= (source.getX() + REACH) >> 4; cx++) {
-                    var chunk = world.getChunkProvider().getLoadedChunk(cx, cz);
+                    var chunk = LoadedChunks.peek(world, cx, cz);
                     if (chunk == null) {
                         hash = mix(hash, 1);
                         continue;
@@ -239,7 +240,7 @@ final class DynamicLightGeometry {
             var chunks = new Chunk[width * depth];
             var fluids = new boolean[chunks.length];
             for (int i = 0; i < chunks.length; i++) {
-                var chunk = world.getChunkProvider().getLoadedChunk(minChunkX + i % width, minChunkZ + i / width);
+                var chunk = LoadedChunks.peek(world, minChunkX + i % width, minChunkZ + i / width);
                 chunks[i] = chunk;
                 fluids[i] = FluidLightBridge.mayHaveFluidStates(FluidLightBridge.capabilityOf(chunk), minSection,
                     maxSection);
@@ -278,7 +279,12 @@ final class DynamicLightGeometry {
                     continue;
                 write(offset + from, offset + wx);
                 from = wx;
-                look(block, stored, wx, wy, wz);
+                boolean unloading = chunk.unloadQueued;
+                try {
+                    look(block, stored, wx, wy, wz);
+                } finally {
+                    LoadedChunks.restoreUnload(chunk, unloading);
+                }
             }
             write(offset + from, offset + end);
         }
