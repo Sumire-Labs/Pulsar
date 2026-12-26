@@ -5,6 +5,15 @@ All notable changes to Pulsar are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.3-release] - 2026-12-26
+
+### Refactor
+
+- Replace AtomicReferenceArray, which some virus scanners flag ([`9cd3532`](https://github.com/Sumire-Labs/Pulsar/commit/9cd3532f0e0fb35a430d502657077d57c92abff2))
+
+**Full Changelog**: https://github.com/Sumire-Labs/Pulsar/compare/0.8.2-release...0.8.3-release
+
+
 ## [0.8.2-release] - 2026-12-24
 
 ### Bug Fixes
