@@ -237,7 +237,8 @@ final class RgbChannelEngine extends PulsarEngine {
             // Local palettes can rule out all emitters with a bounded state scan.
             // A possible stored fluid still requires the full scan, even with a dark block palette.
             final Object blockData = section.getData();
-            if ((fluidSections & (1 << sectionY)) == 0 && !absolute && blockData instanceof ContextualLightPalette
+            if ((fluidSections & (1 << (sectionY & 15))) == 0 && !absolute
+                && blockData instanceof ContextualLightPalette
                 && ((((ContextualLightPalette) blockData).pulsar$lightPaletteFlags()
                     & ContextualLightPalette.MAY_EMIT) == 0)) {
                 continue;

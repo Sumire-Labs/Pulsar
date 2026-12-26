@@ -93,7 +93,7 @@ public final class FluidLightBridge {
         return sourceScanSections(capability, minSection, maxSection) != 0;
     }
 
-    /** Zero for no stored fluid, one bit per vanilla section, or -1 for a conservative scan. */
+    /** Zero for no stored fluid, bit {@code section & 15} for a possible one, or -1 for a conservative scan. */
     public static int sourceScanSections(final Object capability, final int minSection, final int maxSection) {
         if (!LOADED || capability == null)
             return 0;

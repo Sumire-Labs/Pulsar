@@ -120,7 +120,7 @@ final class RgbPackedBlockChannelEngine extends PackedRgbChannelEngine {
             var section = index < 0 || index >= sections.length ? null : sections[index];
             boolean fluids = fluidSections == -1
                 ? FluidLightBridge.mayHaveFluidStates(capability, sy, sy)
-                : (fluidSections & (1 << sy)) != 0;
+                : (fluidSections & (1 << (sy & 15))) != 0;
             boolean absolute = section != null
                 && (!(section.getData() instanceof RgbFilterPalette palette) || palette.pulsar$mayEmitAbsoluteRgb());
             if (!fluids && !absolute && (section == null || section.isEmpty()

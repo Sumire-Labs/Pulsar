@@ -5,9 +5,6 @@
 package com.sumirelabs.pulsar.compat;
 
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.IdentityHashMap;
-import java.util.Set;
 
 import git.jbredwards.fluidlogged_api.api.capability.IFluidStateCapability;
 import git.jbredwards.fluidlogged_api.api.capability.IFluidStateContainer;
@@ -30,6 +27,28 @@ final class FluidLightPositions {
     }
 
     /**
+     * The container holding every section of the range, or {@code null} when its index cannot be trusted. Only
+     * the vanilla implementation's serialized positions are known to enumerate every stored fluid. It packs Y
+     * into eight bits, so at extended heights cells 256 blocks apart share one entry. Fluidlogged's own lookups
+     * share it as well, which makes the index complete at any height.
+     */
+    private static IFluidStateContainer indexed(final IFluidStateCapability capability,
+        final int minSection, final int maxSection) {
+        if (capability.getClass() != FluidStateCapabilityVanilla.class)
+            return null;
+        final IFluidStateContainer shared = capability.getContainer(minSection << 4);
+        if (shared != capability)
+            return null;
+        for (int sectionY = minSection; sectionY <= maxSection; sectionY++) {
+            final int minY = sectionY << 4, maxY = minY + 15;
+            if (capability.getContainer(minY) != shared || (char) shared.serializeY(minY) != (char) (minY << 8)
+                || (char) shared.serializeY(maxY) != (char) (maxY << 8))
+                return null;
+        }
+        return shared;
+    }
+
+    /**
      * Returns packed local-cell keys, an empty array when there are no fluids,
      * or {@code null} when the index cannot be trusted and a full scan is needed.
      */
@@ -38,40 +57,22 @@ final class FluidLightPositions {
         if (capability == null)
             return new int[0];
         try {
-            // Only the vanilla implementation's serialized-position set is
-            // known to enumerate every stored fluid. Custom capabilities and
-            // containers must retain the caller's conservative full scan.
-            if (capability.getClass() != FluidStateCapabilityVanilla.class)
+            final IFluidStateContainer container = indexed(capability, minSection, maxSection);
+            if (container == null)
                 return null;
-            final Set<IFluidStateContainer> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+            final int lowestY = minSection << 4, highestY = (maxSection << 4) + 15;
             int[] positions = new int[16];
             int count = 0;
-            for (int sectionY = minSection; sectionY <= maxSection; sectionY++) {
-                final int minY = sectionY << 4;
-                final IFluidStateContainer container = capability.getContainer(minY);
-                if (container == null)
-                    return null;
-                if (container.getClass() != FluidStateCapabilityVanilla.class)
-                    return null;
-                // Vanilla's serializer only represents Y 0..255; cubic or
-                // custom-height containers may provide a wider mapping.
-                // Require an exact round trip for the whole section before
-                // trusting its sparse index, otherwise force the safe scan.
-                if (container.deserializeY((char) container.serializeY(minY)) != minY
-                    || container.deserializeY((char) container.serializeY(minY + 15)) != minY + 15) {
-                    return null;
-                }
-                if (!seen.add(container))
+            for (final char position : container.getSerializedPositions()) {
+                if (!container.hasFluidState(position))
                     continue;
-                for (final char position : container.getSerializedPositions()) {
-                    if (!container.hasFluidState(position))
-                        continue;
-                    final FluidState fluid = container.getFluidState(position, FluidState.EMPTY);
-                    if (fluid.isEmpty())
-                        continue;
-                    final int y = container.deserializeY(position);
-                    final int x = container.deserializeX(position) & 15;
-                    final int z = container.deserializeZ(position) & 15;
+                final FluidState fluid = container.getFluidState(position, FluidState.EMPTY);
+                if (fluid.isEmpty())
+                    continue;
+                final int x = container.deserializeX(position) & 15;
+                final int z = container.deserializeZ(position) & 15;
+                // Every Y of the range whose lookups read this entry.
+                for (int y = lowestY + ((position >> 8) - lowestY & 255); y <= highestY; y += 256) {
                     if (count == positions.length)
                         positions = Arrays.copyOf(positions, positions.length << 1);
                     positions[count++] = (y << 8) | (z << 4) | x;
@@ -85,21 +86,13 @@ final class FluidLightPositions {
         }
     }
 
-    /** Zero for empty, one bit per vanilla section, or -1 when absence cannot be proven. */
+    /** Zero for empty, bit {@code section & 15} for a possible fluid, or -1 when absence cannot be proven. */
     static int sourceScanSections(final IFluidStateCapability capability, final int minSection, final int maxSection) {
         if (capability == null)
             return 0;
-        if (capability.getClass() != FluidStateCapabilityVanilla.class || minSection < 0 || maxSection > 15)
+        final IFluidStateContainer shared = indexed(capability, minSection, maxSection);
+        if (shared == null)
             return -1;
-        final IFluidStateContainer shared = capability.getContainer(minSection << 4);
-        if (shared != capability)
-            return -1;
-        for (int sy = minSection; sy <= maxSection; sy++) {
-            int y = sy << 4;
-            if (capability.getContainer(y) != shared || shared.deserializeY((char) shared.serializeY(y)) != y
-                || shared.deserializeY((char) shared.serializeY(y + 15)) != y + 15)
-                return -1;
-        }
         if (shared.getSerializedPositions().isEmpty())
             return 0;
         if (shared instanceof FluidSectionHint hint && HintVersion.SUPPORTED) {

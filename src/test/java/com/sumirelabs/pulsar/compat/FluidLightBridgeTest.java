@@ -18,6 +18,7 @@ import git.jbredwards.fluidlogged_api.api.util.FluidState;
 import git.jbredwards.fluidlogged_api.mod.common.capability.FluidStateCapabilityVanilla;
 import it.unimi.dsi.fastutil.chars.CharOpenHashSet;
 import it.unimi.dsi.fastutil.chars.CharSet;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -113,12 +114,29 @@ class FluidLightBridgeTest {
     }
 
     @Test
-    void vanillaSerializerFallsBackForHeightsItCannotRepresent() {
-        final FluidStateCapabilityVanilla capability = new FluidStateCapabilityVanilla(0, 0);
-        assertNull(FluidLightPositions.enumerate(capability, -1, 15));
-        assertNull(FluidLightPositions.enumerate(capability, 16, 16));
-        assertNotEquals(0, FluidLightPositions.sourceScanSections(capability, -1, 15));
-        assertNotEquals(0, FluidLightPositions.sourceScanSections(capability, 16, 16));
+    void extendedHeightsListEveryCellWhoseLookupFindsAStoredFluid() {
+        final int chunkX = -2;
+        final int chunkZ = 3;
+        final FluidStateCapabilityVanilla capability = new FluidStateCapabilityVanilla(chunkX, chunkZ);
+        assertArrayEquals(new int[0], FluidLightPositions.enumerate(capability, -4, 19));
+        assertEquals(0, FluidLightPositions.sourceScanSections(capability, -4, 19));
+
+        // The container packs Y into eight bits, so for example -60 and 196 are one entry.
+        for (final int y : new int[]{-64, -60, -1, 0, 40, 130, 255, 256, 319})
+            capability.setFluidState((chunkX << 4) + (y & 7), y, (chunkZ << 4) + 5, new TestFluidState());
+        for (final int[] sections : new int[][]{{-4, 19}, {0, 15}, {-1, -1}, {16, 16}, {-32, 40}}) {
+            final IntArrayList readable = new IntArrayList();
+            for (int y = sections[0] << 4; y < (sections[1] + 1) << 4; y++)
+                for (int z = 0; z < 16; z++)
+                    for (int x = 0; x < 16; x++)
+                        if (!capability.getContainer(y).getFluidState(
+                            (chunkX << 4) + x, y, (chunkZ << 4) + z, FluidState.EMPTY).isEmpty())
+                            readable.add((y << 8) | (z << 4) | x);
+            final int[] positions = FluidLightPositions.enumerate(capability, sections[0], sections[1]);
+            Arrays.sort(positions);
+            assertArrayEquals(readable.toIntArray(), positions);
+            assertNotEquals(0, FluidLightPositions.sourceScanSections(capability, sections[0], sections[1]));
+        }
     }
 
 }
