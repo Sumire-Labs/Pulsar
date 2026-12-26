@@ -22,7 +22,7 @@ Choose between a conventional, non-colored SCALAR mode like Starlight and a full
 - Light data caching: Saves calculated light in chunk NBT to skip recalculation when chunks are loaded.
 - Natural lighting for Thaumcraft crystals.
 - RGB support for glass from mods such as Chisel and Xtones.
-- An [API](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/src/main/java/com/sumirelabs/pulsar/api/package-info.java) for other mods (colors, translucency, face occlusion, dynamic light registration and more).
+- An [API](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/HEAD/src/main/java/com/sumirelabs/pulsar/api/package-info.java) for other mods (colors, translucency, face occlusion, dynamic light registration and more).
 - Pulsar settings pages in Celeritas' video settings.
 - RGB and dynamic light support for blocks from many mods.
 - Various bug fixes and compatibility additions that are too many to list here.
@@ -162,18 +162,18 @@ Luminous Forge fluids without a preset take their fluid's tint, such as Tinkers'
 
 How long the server took to finish lighting after placing or breaking a glowstone block on the ground, under open sky:
 
-![Block light update times](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/assets/benchmarks/2026-12-22/block-updates.png)
+![Block light update times](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/HEAD/assets/benchmarks/2026-12-22/block-updates.png)
 
 How long it took after removing or replacing the center block of a 64×64 stone roof at y = 254, which lets sky light fall about 250 blocks to the ground or shades it again:
 
-![Sky light update times](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/assets/benchmarks/2026-12-22/sky-updates.png)
+![Sky light update times](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/HEAD/assets/benchmarks/2026-12-22/sky-updates.png)
 
 - Tested via [Lightbench 2.0.1](https://github.com/Sumire-Labs/lightbench/releases/tag/2.0.1) on a Minecraft 1.12.2 dedicated server
 - Compared vanilla, Alfheim 1.7, and Pulsar 0.8.1 in SCALAR and RGB (`RGB_MAX`) modes
 - Cleanroom 0.7.20-alpha and Java 25 with a 4 GiB heap, on a Ryzen AI MAX+ 395
 - Each bar is the median of five runs; whiskers show the fastest and slowest run
 
-[Full results](https://github.com/Sumire-Labs/Pulsar/blob/main/assets/benchmarks/2026-12-22/results.md) · [Raw measurement data](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/assets/benchmarks/2026-12-22/measurement-evidence.zip)
+[Full results](https://github.com/Sumire-Labs/Pulsar/blob/HEAD/assets/benchmarks/2026-12-22/results.md) · [Raw measurement data](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/HEAD/assets/benchmarks/2026-12-22/measurement-evidence.zip)
 
 ## Credits
 
@@ -183,4 +183,4 @@ How long it took after removing or replacing the center block of a 64×64 stone 
 
 ## License
 
-[LGPL-3.0](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/main/LICENSE)
+[LGPL-3.0](https://raw.githubusercontent.com/Sumire-Labs/Pulsar/HEAD/LICENSE)
