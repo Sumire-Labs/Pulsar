@@ -15,6 +15,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.*;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.*;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
@@ -49,7 +50,7 @@ public final class DynamicLightProbe {
         }
         @Override
         protected boolean isChunkLoaded(int x, int z, boolean allowEmpty) {
-            return chunks.getLoadedChunk(x, z) != null;
+            return chunks.chunkExists(x, z);
         }
         @Override
         public void markBlockRangeForRenderUpdate(int x, int y, int z, int xx, int yy, int zz) {
@@ -61,15 +62,19 @@ public final class DynamicLightProbe {
     }
     public static class Provider extends ChunkProviderServer {
 
-        Map<Long, Chunk> loaded;
-        Thread owner;
         Provider() {
             super(null, null, null);
         }
+
+    }
+    /** The provider's map of loaded chunks, which only the world thread may read. */
+    private static final class OwnedChunks extends it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Chunk> {
+
+        private final Thread owner = Thread.currentThread();
         @Override
-        public Chunk getLoadedChunk(int x, int z) {
+        public Chunk get(long chunk) {
             check(Thread.currentThread() == owner, "Worker read live world");
-            return loaded.get((long) x << 32 | z & 0xffffffffL);
+            return super.get(chunk);
         }
 
     }
@@ -227,6 +232,7 @@ public final class DynamicLightProbe {
         verifyContinuousMovement(world, manager, tick, player);
         verifyStillLights(world, manager, tick);
         verifyEmitterChecks(world, manager, tick, player);
+        verifyUnloads(world, manager, tick);
         verifySurroundings();
         verifySlowClientHandshake(player);
         // Real client query hooks, including the vanilla mesh snapshot cache.
@@ -369,12 +375,11 @@ public final class DynamicLightProbe {
         set(World.class, world, "eventListeners", new ArrayList<>());
         set(World.class, world, "worldScoreboard", new net.minecraft.scoreboard.Scoreboard());
         world.chunks = inert(Provider.class);
-        world.chunks.loaded = new HashMap<>();
-        world.chunks.owner = Thread.currentThread();
+        set(ChunkProviderServer.class, world.chunks, "loadedChunks", new OwnedChunks());
         for (int x = -1; x <= 1; x++)
             for (int z = -1; z <= 1; z++) {
                 var chunk = new Chunk(world, x, z);
-                world.chunks.loaded.put((long) x << 32 | z & 0xffffffffL, chunk);
+                world.chunks.loadedChunks.put(ChunkPos.asLong(x, z), chunk);
                 chunk.getBlockStorageArray()[4] = new ExtendedBlockStorage(64, true);
             }
         return world;
@@ -382,12 +387,17 @@ public final class DynamicLightProbe {
     /** Lets light through differently at every position, as some mod blocks do, or as its block entity says. */
     private static final class PositionalBlock extends net.minecraft.block.Block implements PositionalColoredTranslucency {
 
-        int opacity = -1;
+        int opacity = -1, lookUps = -1;
+        boolean broken;
         PositionalBlock() {
             super(net.minecraft.block.material.Material.GLASS);
         }
         @Override
         public int getLightOpacity(IBlockState state, IBlockAccess world, BlockPos pos) {
+            if (lookUps >= 0 && world.getBlockState(pos) == state)
+                lookUps++;
+            if (broken)
+                throw new IllegalStateException("forming");
             return opacity >= 0 ? opacity : Math.floorMod(pos.getX() + 3 * pos.getY() + 5 * pos.getZ(), 4) * 5;
         }
         @Override
@@ -412,7 +422,7 @@ public final class DynamicLightProbe {
             Blocks.LEAVES.getStateFromMeta(8), glass.getStateFromMeta(14), glass.getStateFromMeta(11),
             Blocks.GLASS.getDefaultState(), Blocks.GLOWSTONE.getDefaultState(), Blocks.OAK_DOOR.getDefaultState(),
             new PositionalBlock().getDefaultState()};
-        for (var chunk : world.chunks.loaded.values())
+        for (var chunk : world.chunks.loadedChunks.values())
             for (int section : new int[]{0, 3, 4, 5, 15}) {
                 var storage = chunk.getBlockStorageArray()[section] = new ExtendedBlockStorage(section << 4, true);
                 IBlockState ground = states[random.nextInt(states.length)];
@@ -474,7 +484,7 @@ public final class DynamicLightProbe {
         check(still > 20 && still < unchanged, "Too few cases: " + still + " unchanged at a glance");
         check(changed > 100 && unchanged > 100, "Too few cases: " + changed + " changed, " + unchanged + " unchanged");
         // The same block at the end of one light and the start of the next, after the color settings changed.
-        for (var chunk : world.chunks.loaded.values())
+        for (var chunk : world.chunks.loadedChunks.values())
             for (int section = 7; section <= 9; section++) {
                 var storage = chunk.getBlockStorageArray()[section] = new ExtendedBlockStorage(section << 4, true);
                 for (int cell = 0; cell < 4096; cell++)
@@ -666,6 +676,58 @@ public final class DynamicLightProbe {
         check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Removed beacon retained light");
         options.blockEntityLightSources = false;
     }
+    /**
+     * A light stays while its chunk waits to be unloaded, does not cancel that and ends with the chunk. Looking at a
+     * chunk through the world cancels its unload, and loads or generates a chunk that is gone.
+     */
+    private static void verifyUnloads(ProbeWorld world, DynamicLights manager, TickEvent.WorldTickEvent tick)
+        throws Exception {
+        var options = com.sumirelabs.pulsar.config.PulsarConfig.dynamicLights;
+        var displays = options.itemDisplayBlockEntities;
+        options.blockEntityLightSources = true;
+        options.itemDisplayBlockEntities = new String[]{"minecraft:dropper"};
+        BlockPos shown = new BlockPos(20, 72, 8), dropped = new BlockPos(2, 72, 8);
+        var shelf = new net.minecraft.tileentity.TileEntityDropper();
+        shelf.setPos(shown);
+        shelf.setWorld(world);
+        shelf.setInventorySlotContents(0, new ItemStack(Blocks.TORCH));
+        world.loadedTileEntityList.add(shelf);
+        var torch = new EntityItem(world, 2.5, 72, 8.5, new ItemStack(Blocks.TORCH));
+        torch.setEntityId(820);
+        world.loadedEntityList.add(torch);
+        var gate = new PositionalBlock();
+        gate.opacity = gate.lookUps = 0;
+        put(world, shown.east(), gate.getDefaultState());
+        awaitLight(world, manager, tick, shown, 14);
+        awaitLight(world, manager, tick, dropped, 14);
+        for (boolean broken : new boolean[]{false, true}) {
+            gate.broken = broken;
+            gate.lookUps = 0;
+            for (int i = 0; i < 40; i++) {
+                for (var chunk : world.chunks.loadedChunks.values())
+                    chunk.unloadQueued = true;
+                manager.tick(tick);
+                for (var chunk : world.chunks.loadedChunks.values())
+                    check(chunk.unloadQueued, "Lights cancelled the unload of chunk " + chunk.x + "," + chunk.z);
+                check(broken || DynamicLights.gameplay(world, 20, 72, 8) == 14, "Block entity light ended too early");
+                check(DynamicLights.gameplay(world, 2, 72, 8) == 14, "Entity light ended too early");
+            }
+            check(gate.lookUps > 1, "No block near a light was asked again");
+        }
+        gate.broken = false;
+        awaitLight(world, manager, tick, shown, 14);
+        Chunk removed = world.chunks.loadedChunks.remove(ChunkPos.asLong(1, 0));
+        manager.tick(tick);
+        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Block entity of an unloaded chunk retained light");
+        world.chunks.loadedChunks.put(ChunkPos.asLong(1, 0), removed);
+        awaitLight(world, manager, tick, shown, 14);
+        put(world, shown.east(), Blocks.AIR.getDefaultState());
+        world.loadedTileEntityList.clear();
+        world.loadedEntityList.clear();
+        options.itemDisplayBlockEntities = displays;
+        options.blockEntityLightSources = false;
+        manager.tick(tick);
+    }
     @SuppressWarnings("unchecked")
     private static net.minecraft.network.datasync.DataParameter<ItemStack> frameItem() throws Exception {
         var item = net.minecraft.entity.item.EntityItemFrame.class.getDeclaredField("ITEM");
@@ -718,10 +780,10 @@ public final class DynamicLightProbe {
         torch.setItem(new ItemStack(Items.LAVA_BUCKET));
         awaitLight(world, manager, tick, pos, 15);
         // Chunk unload can precede removal from loadedEntityList. It must extinguish the source already.
-        Chunk removed = world.chunks.loaded.remove(1L << 32);
+        Chunk removed = world.chunks.loadedChunks.remove(ChunkPos.asLong(1, 0));
         manager.tick(tick);
         check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Unloaded drop retained light");
-        world.chunks.loaded.put(1L << 32, removed);
+        world.chunks.loadedChunks.put(ChunkPos.asLong(1, 0), removed);
         awaitLight(world, manager, tick, pos, 15);
         torch.setItem(ItemStack.EMPTY);
         manager.tick(tick);
@@ -867,10 +929,10 @@ public final class DynamicLightProbe {
         check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Dying mob retained light before entity removal");
         mob.setHealth(20);
         awaitLight(world, manager, tick, pos, 15);
-        Chunk removed = world.chunks.loaded.remove(1L << 32);
+        Chunk removed = world.chunks.loadedChunks.remove(ChunkPos.asLong(1, 0));
         manager.tick(tick);
         check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Unloaded burning mob retained light");
-        world.chunks.loaded.put(1L << 32, removed);
+        world.chunks.loadedChunks.put(ChunkPos.asLong(1, 0), removed);
         awaitLight(world, manager, tick, pos, 15);
         set(DynamicLights.class, null, "mode", DynamicLights.Mode.VISUAL);
         manager.tick(tick);

@@ -26,6 +26,7 @@ import com.sumirelabs.pulsar.light.SWMRNibbleArray;
 import com.sumirelabs.pulsar.light.WorldLightManager;
 import com.sumirelabs.pulsar.light.engine.PulsarEngine;
 import com.sumirelabs.pulsar.util.ByteArrays;
+import com.sumirelabs.pulsar.util.LoadedChunks;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
 import com.sumirelabs.pulsar.util.WorldUtil;
 import com.sumirelabs.pulsar.world.PulsarWorld;
@@ -234,7 +235,7 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
             // its tile entities or light, so hand the Pulsar part to the world thread instead.
             final Chunk self = (Chunk) (Object) this;
             server.addScheduledTask(() -> {
-                if (server.getChunkProvider().getLoadedChunk(this.x, this.z) == self)
+                if (LoadedChunks.peek(server, this.x, this.z) == self)
                     this.pulsar$loadLight(manager);
             });
             return;

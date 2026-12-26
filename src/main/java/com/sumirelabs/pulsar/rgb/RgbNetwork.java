@@ -11,6 +11,7 @@ import com.sumirelabs.pulsar.Pulsar;
 import com.sumirelabs.pulsar.light.PulsarChunk;
 import com.sumirelabs.pulsar.light.WorldLightManager;
 import com.sumirelabs.pulsar.util.CoordinateUtils;
+import com.sumirelabs.pulsar.util.LoadedChunks;
 import com.sumirelabs.pulsar.world.PulsarWorld;
 
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -165,7 +166,7 @@ public final class RgbNetwork {
         Runnable action = () -> {
             if (!supported(player) || player.world != world || !player.connection.netManager.isChannelOpen())
                 return;
-            Chunk chunk = world.getChunkProvider().getLoadedChunk(x, z);
+            Chunk chunk = LoadedChunks.peek(world, x, z);
             WorldLightManager manager = ((PulsarWorld) world).pulsar$getLightManager();
             if (chunk != null && manager != null) {
                 if (manager.canSendUpdatedChunkLight(x, z))
@@ -191,7 +192,7 @@ public final class RgbNetwork {
             return;
         for (var entry : dirty.entrySet()) {
             Chunk chunk = entry.getValue().chunk();
-            if (world.getChunkProvider().getLoadedChunk(chunk.x, chunk.z) != chunk) {
+            if (LoadedChunks.peek(world, chunk.x, chunk.z) != chunk) {
                 dirty.remove(entry.getKey(), entry.getValue());
                 continue;
             }

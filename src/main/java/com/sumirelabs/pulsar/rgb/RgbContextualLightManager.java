@@ -13,6 +13,7 @@ import com.sumirelabs.pulsar.compat.FluidLightBridge;
 import com.sumirelabs.pulsar.light.ContextualLightSnapshot;
 import com.sumirelabs.pulsar.light.WorldLightManager;
 import com.sumirelabs.pulsar.util.CoordinateUtils;
+import com.sumirelabs.pulsar.util.LoadedChunks;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
 
 import net.minecraft.block.state.IBlockState;
@@ -173,7 +174,7 @@ public final class RgbContextualLightManager {
         }
         int properties;
         try {
-            properties = sample(block, new BlockPos(x, y, z));
+            properties = sample(entry.chunk, block, new BlockPos(x, y, z));
         } catch (RuntimeException | LinkageError early) {
             return; // Commonly a TileEntity not set up yet. The end-of-tick capture reports real failures.
         }
@@ -328,9 +329,9 @@ public final class RgbContextualLightManager {
         pos.setPos(wx, y, wz);
         int blockProperties, fluidProperties;
         try {
-            blockProperties = block == null ? 0 : sample(block, pos);
+            blockProperties = block == null ? 0 : sample(entry.chunk, block, pos);
             pos.setPos(wx, y, wz);
-            fluidProperties = fluid == null ? 0 : sample(fluid, pos);
+            fluidProperties = fluid == null ? 0 : sample(entry.chunk, fluid, pos);
         } catch (RuntimeException | LinkageError failure) {
             com.sumirelabs.pulsar.light.LightCallbackFailures.report((block != null ? block : fluid).getBlock(),
                 failure);
@@ -367,17 +368,22 @@ public final class RgbContextualLightManager {
             && com.sumirelabs.pulsar.compat.MultipartLightBridge.needsPolling(entry.chunk.getTileEntityMap().get(pos)));
         return entry.snapshot.publishChanges(key, block, blockProperties, fluid, fluidProperties, 0xFFF);
     }
-    private int sample(IBlockState state, BlockPos pos) {
+    private int sample(Chunk chunk, IBlockState state, BlockPos pos) {
         int properties = RgbStateProperties.of(state);
-        if ((properties & RgbStateProperties.DYNAMIC_SOURCE) != 0) {
-            int color = BlockLightColors.checkedColor(((PositionalColoredLightSource) state.getBlock())
-                .getColoredLightEmission(world, pos, state));
-            properties = properties & ~0xFFF | color;
-        }
-        if ((properties & RgbStateProperties.DYNAMIC_FILTER) != 0) {
-            int filter = 0xFFF ^ BlockLightColors.checkedColor(((PositionalColoredTranslucency) state.getBlock())
-                .getColoredTransmittance(world, pos, state));
-            properties = properties & ~(0xFFF << 12) | filter << 12;
+        boolean unloading = chunk.unloadQueued;
+        try {
+            if ((properties & RgbStateProperties.DYNAMIC_SOURCE) != 0) {
+                int color = BlockLightColors.checkedColor(((PositionalColoredLightSource) state.getBlock())
+                    .getColoredLightEmission(world, pos, state));
+                properties = properties & ~0xFFF | color;
+            }
+            if ((properties & RgbStateProperties.DYNAMIC_FILTER) != 0) {
+                int filter = 0xFFF ^ BlockLightColors.checkedColor(((PositionalColoredTranslucency) state.getBlock())
+                    .getColoredTransmittance(world, pos, state));
+                properties = properties & ~(0xFFF << 12) | filter << 12;
+            }
+        } finally {
+            LoadedChunks.restoreUnload(chunk, unloading);
         }
         return properties;
     }

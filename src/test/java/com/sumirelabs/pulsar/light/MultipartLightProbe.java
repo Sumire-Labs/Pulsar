@@ -301,12 +301,12 @@ public final class MultipartLightProbe {
         if (!value)
             throw new AssertionError(message);
     }
-    private static void set(Class<?> type, Object target, String name, Object value) throws Exception {
+    static void set(Class<?> type, Object target, String name, Object value) throws Exception {
         var field = type.getDeclaredField(name);
         field.setAccessible(true);
         field.set(target, value);
     }
-    private static <T> T inert(Class<T> type) throws Exception {
+    static <T> T inert(Class<T> type) throws Exception {
         var unsafe = Class.forName("sun.misc.Unsafe");
         var field = unsafe.getDeclaredField("theUnsafe");
         field.setAccessible(true);

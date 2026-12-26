@@ -7,10 +7,12 @@ import com.sumirelabs.pulsar.Pulsar;
 import com.sumirelabs.pulsar.config.PulsarConfig;
 import com.sumirelabs.pulsar.core.RgbMixinSelection;
 import com.sumirelabs.pulsar.rgb.RgbSettings;
+import com.sumirelabs.pulsar.util.LoadedChunks;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.world.WorldEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -187,13 +189,18 @@ public final class DynamicLights {
                 var tile = tiles.get(i);
                 if (!DynamicLightEmitters.mayEmit(tile) || tile.isInvalid())
                     continue;
+                // Without players a world keeps the block entities of unloaded chunks in its list.
+                Chunk chunk = LoadedChunks.peek(world, tile.getPos().getX() >> 4, tile.getPos().getZ() >> 4);
+                if (chunk == null)
+                    continue;
+                boolean unloading = chunk.unloadQueued;
                 if (tile instanceof net.minecraft.tileentity.TileEntityPiston piston) {
                     BlockPos pos = tile.getPos();
                     int emission;
                     try {
                         emission = DynamicLightGeometry.stateEmission(world, pos, piston.getPistonState(), rgb);
                     } catch (RuntimeException unsupported) {
-                        continue; // A contextual mod block may require its own block entity at this position.
+                        emission = 0; // A contextual mod block may require its own block entity at this position.
                     }
                     if (emission != 0)
                         changed |= track(state, present, blockId(state, pos, 0), pos, emission);
@@ -206,6 +213,7 @@ public final class DynamicLights {
                     if (emission != 0)
                         changed |= track(state, present, blockId(state, pos, 2), pos, emission);
                 }
+                LoadedChunks.restoreUnload(chunk, unloading);
             }
         }
         state.blockIds.values().removeIf(id -> !present.contains(id));
@@ -284,8 +292,10 @@ public final class DynamicLights {
             || !DynamicLightEmitters.mayEmit(entity))
             return false;
         BlockPos pos = new BlockPos(entity.posX, entity.posY + entity.height * .5, entity.posZ);
-        if (world.getChunkProvider().getLoadedChunk(pos.getX() >> 4, pos.getZ() >> 4) == null)
+        Chunk chunk = LoadedChunks.peek(world, pos.getX() >> 4, pos.getZ() >> 4);
+        if (chunk == null)
             return false; // EmptyChunk is a client-only placeholder, never a server chunk.
+        boolean unloading = chunk.unloadQueued;
         int emission = DynamicLightEmitters.entity(world, entity, pos, rgb);
         int explosive = entity instanceof net.minecraft.entity.item.EntityTNTPrimed tnt
             ? DynamicLightEmitters.tntLevel(options.tntLightingQuality, tnt.getFuse())
@@ -295,6 +305,7 @@ public final class DynamicLights {
         if (explosive > 0)
             emission = DynamicLightField.merge(emission,
                 DynamicLightEmitters.dimmed(DynamicLightGeometry.fireEmission(world, pos, rgb), explosive));
+        LoadedChunks.restoreUnload(chunk, unloading);
         return emission != 0 && track(state, present, entity.getEntityId(), pos, emission);
     }
     /** Whether the worker would only repeat the field of a light that stands still, as it nearly always would. */
