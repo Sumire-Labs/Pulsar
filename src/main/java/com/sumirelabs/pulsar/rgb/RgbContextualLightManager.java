@@ -230,7 +230,6 @@ public final class RgbContextualLightManager {
         chunks.put(chunkKey(chunk.x, chunk.z), entry);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         var sections = chunk.getBlockStorageArray();
-        boolean[] scanned = new boolean[height.getTotalSections()];
         int[] fluidPositions = FluidLightBridge.LOADED
             ? FluidLightBridge.fluidPositions(chunk, height.getMinSection(), height.getMaxSection())
             : new int[0];
@@ -241,13 +240,14 @@ public final class RgbContextualLightManager {
                 && (!(section.getData() instanceof RgbFilterPalette palette) || palette.pulsar$mayHaveDynamicRgb());
             if (!dynamicBlocks && fluidPositions != null)
                 continue;
-            if (index >= 0 && index < scanned.length)
-                scanned[index] = true;
             // Only worlds containing positional APIs allocate this manager. Static-only worlds
             // perform neither this scan nor the per-tick dynamic sampling below.
             for (int ly = 0; ly < 16; ly++)
                 for (int z = 0; z < 16; z++)
                     for (int x = 0; x < 16; x++) {
+                        // Without a usable fluid index, any cell may hold a dynamic fluid.
+                        if (fluidPositions != null && !dynamic(section.get(x, ly, z)))
+                            continue;
                         int y = sectionY * 16 + ly;
                         int changes = capture(entry, x, y, z, pos);
                         if (changes != 0)
@@ -257,10 +257,8 @@ public final class RgbContextualLightManager {
         if (fluidPositions != null)
             for (int key : fluidPositions) {
                 int y = key >> 8;
-                if (!height.containsBlockY(y))
-                    continue;
-                int slot = height.getStorageIndex(y >> 4);
-                if (slot >= 0 && slot < scanned.length && scanned[slot])
+                // A dynamic block's capture has already covered the fluid in its cell.
+                if (!height.containsBlockY(y) || entry.snapshot.contains(key))
                     continue;
                 int x = key & 15, z = key >>> 4 & 15;
                 if (capture(entry, x, y, z, pos) != 0)

@@ -111,9 +111,8 @@ public final class ContextualLightManager {
         final int[] fluidPositions = FluidLightBridge.LOADED
             ? FluidLightBridge.fluidPositions(chunk, this.height.getMinSection(), this.height.getMaxSection())
             : null;
-        final boolean[] scannedSections = fluidPositions == null && FluidLightBridge.LOADED
-            ? null
-            : new boolean[sections.length];
+        // Without a usable fluid index, any cell may hold a contextual fluid.
+        final boolean everyCell = FluidLightBridge.LOADED && fluidPositions == null;
         for (int sectionY = this.height.getMinSection(); sectionY <= this.height.getMaxSection(); sectionY++) {
             final int index = this.height.getStorageIndex(sectionY);
             final ExtendedBlockStorage section = index >= 0 && index < sections.length ? sections[index] : null;
@@ -128,30 +127,23 @@ public final class ContextualLightManager {
                     : ContextualLightPalette.CONSERVATIVE_FLAGS;
                 contextualBlocks = (paletteFlags & ContextualLightPalette.CONTEXT_MASK) != 0;
             }
-            final boolean fullScan = shouldScanSection(hasBlocks, contextualBlocks,
-                FluidLightBridge.LOADED, fluidPositions != null);
-            if (!fullScan)
+            if (!contextualBlocks && !everyCell)
                 continue;
-            if (scannedSections != null && index >= 0 && index < scannedSections.length) {
-                scannedSections[index] = true;
-            }
             for (int y = sectionY << 4; y < (sectionY + 1) << 4; y++) {
                 for (int z = 0; z < 16; z++) {
-                    for (int x = 0; x < 16; x++)
-                        this.capture(entry, x, y, z, true, samplePos);
+                    for (int x = 0; x < 16; x++) {
+                        if (everyCell || LightInfo.hasContextualValues(LightInfo.of(section.get(x, y & 15, z))))
+                            this.capture(entry, x, y, z, true, samplePos);
+                    }
                 }
             }
         }
         if (fluidPositions != null) {
             for (final int key : fluidPositions) {
                 final int y = key >> 8;
-                if (!this.height.containsBlockY(y))
-                    continue;
-                final int sectionIndex = this.height.getStorageIndex(y >> 4);
-                if (scannedSections != null && sectionIndex >= 0 && sectionIndex < scannedSections.length
-                    && scannedSections[sectionIndex])
-                    continue;
-                this.capture(entry, key & 15, y, (key >>> 4) & 15, true, samplePos);
+                // A contextual block's capture has already covered the fluid in its cell.
+                if (this.height.containsBlockY(y) && !entry.snapshot.contains(key))
+                    this.capture(entry, key & 15, y, (key >>> 4) & 15, true, samplePos);
             }
         }
         final Entry previous = this.chunks.put(
@@ -163,11 +155,6 @@ public final class ContextualLightManager {
         for (final BlockPos pos : new HashSet<>(chunk.getTileEntityMap().keySet()))
             this.track(entry, pos);
         this.discoverLoadedNeighbours(entry);
-    }
-
-    static boolean shouldScanSection(final boolean hasBlocks, final boolean contextualBlocks,
-        final boolean fluidlogged, final boolean fluidIndexAvailable) {
-        return (hasBlocks && contextualBlocks) || (fluidlogged && !fluidIndexAvailable);
     }
 
     public void unload(final int x, final int z) {
