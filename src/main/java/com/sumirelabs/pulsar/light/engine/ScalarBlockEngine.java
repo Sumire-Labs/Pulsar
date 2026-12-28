@@ -148,8 +148,8 @@ public class ScalarBlockEngine extends PulsarEngine {
     }
 
     /**
-     * Queues each neighbour bright enough to raise this cell, propagating only into it. This replaces the
-     * level-zero decrease that used to re-seed them with all six directions.
+     * Queues each neighbour bright enough to raise this cell, propagating only into it. This replaces a
+     * level-zero decrease, which would queue every lit neighbour.
      */
     private void reseedInto(final int worldX, final int worldY, final int worldZ, final int level,
         final int encodeOffset) {
@@ -596,6 +596,8 @@ public class ScalarBlockEngine extends PulsarEngine {
                 if (currentLevel == 0) {
                     continue;
                 }
+                // Light that stays goes back only into the cell that just went dark. Every other dark cell
+                // visits its own neighbours.
                 if (currentLevel > propagatedLevel - 1) {
                     if (increaseQueueLength >= increaseQueue.length) {
                         if (increaseQueue.length >= MAX_QUEUE_SIZE) {
@@ -606,7 +608,7 @@ public class ScalarBlockEngine extends PulsarEngine {
                     }
                     increaseQueue[increaseQueueLength++] = encodeCoords(offX, offZ, offY, encodeOffset)
                         | this.encodeQueueLevel(currentLevel)
-                        | (((long) ALL_DIRECTIONS_BITSET) << DIRECTION_SHIFT)
+                        | ((1L << propagate.oppositeOrdinal) << DIRECTION_SHIFT)
                         | FLAG_RECHECK_LEVEL | FLAG_HAS_SIDED_TRANSPARENT_BLOCKS;
                     continue;
                 }
@@ -652,7 +654,7 @@ public class ScalarBlockEngine extends PulsarEngine {
                     }
                     increaseQueue[increaseQueueLength++] = encodeCoords(offX, offZ, offY, encodeOffset)
                         | this.encodeQueueLevel(currentLevel)
-                        | (((long) ALL_DIRECTIONS_BITSET) << DIRECTION_SHIFT)
+                        | ((1L << propagate.oppositeOrdinal) << DIRECTION_SHIFT)
                         | FLAG_RECHECK_LEVEL
                         | sFlag;
                     continue;

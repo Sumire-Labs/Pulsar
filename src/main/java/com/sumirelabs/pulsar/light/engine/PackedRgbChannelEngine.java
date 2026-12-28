@@ -253,8 +253,10 @@ abstract class PackedRgbChannelEngine extends PulsarEngine {
                 if (PackedRgbLight.anyComponentGreater(source, kept))
                     appendToIncreaseQueue(entry(nx, ny, nz, source, ALL_DIRECTIONS_BITSET,
                         sided(info) | FLAG_WRITE_LEVEL));
+                // Light that stays goes back only into the cell that just went dark. Every other dark cell
+                // visits its own neighbours.
                 else if (kept != 0)
-                    appendToIncreaseQueue(entry(nx, ny, nz, kept, ALL_DIRECTIONS_BITSET,
+                    appendToIncreaseQueue(entry(nx, ny, nz, kept, 1L << direction.oppositeOrdinal,
                         sided(info) | FLAG_RECHECK_LEVEL));
                 int decrease = target & ~keptMask & PackedRgbLight.channelPresenceMask(current);
                 if (decrease != 0) {

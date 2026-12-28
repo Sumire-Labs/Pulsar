@@ -478,6 +478,8 @@ public class ScalarSkyEngine extends PulsarEngine {
                 // Every scalar edge absorbs at least one. This neighbour is a
                 // restoration source irrespective of its opacity; resolve faces
                 // only if its level still matches when the increase queue runs.
+                // Its light goes back only into the cell that just went dark:
+                // every other dark cell visits its own neighbours.
                 if (currentLevel > propagatedLevel - 1) {
                     if (increaseQueueLength >= increaseQueue.length) {
                         if (increaseQueue.length >= MAX_QUEUE_SIZE) {
@@ -488,7 +490,7 @@ public class ScalarSkyEngine extends PulsarEngine {
                     }
                     increaseQueue[increaseQueueLength++] = encodeCoords(offX, offZ, offY, encodeOffset)
                         | this.encodeQueueLevel(currentLevel)
-                        | (((long) ALL_DIRECTIONS_BITSET) << DIRECTION_SHIFT)
+                        | ((1L << propagate.oppositeOrdinal) << DIRECTION_SHIFT)
                         | FLAG_RECHECK_LEVEL | FLAG_HAS_SIDED_TRANSPARENT_BLOCKS;
                     continue;
                 }
@@ -517,7 +519,7 @@ public class ScalarSkyEngine extends PulsarEngine {
                     }
                     increaseQueue[increaseQueueLength++] = encodeCoords(offX, offZ, offY, encodeOffset)
                         | this.encodeQueueLevel(currentLevel)
-                        | (((long) ALL_DIRECTIONS_BITSET) << DIRECTION_SHIFT)
+                        | ((1L << propagate.oppositeOrdinal) << DIRECTION_SHIFT)
                         | FLAG_RECHECK_LEVEL
                         | sFlag;
                     continue;
