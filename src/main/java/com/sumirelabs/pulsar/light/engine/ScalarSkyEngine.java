@@ -211,7 +211,7 @@ public class ScalarSkyEngine extends PulsarEngine {
                 final int neighbourZ = chunkZ + direction.z;
                 final SWMRNibbleArray neighbourNibble = this.getNibbleFromCache(neighbourX, highestNonEmptySection,
                     neighbourZ);
-                if (neighbourNibble == null)
+                if (neighbourNibble == null || neighbourNibble.isFullUpdating())
                     continue;
 
                 final int incX, incZ, startX, startZ;
@@ -232,6 +232,8 @@ public class ScalarSkyEngine extends PulsarEngine {
 
                 for (int currY = highestNonEmptySection << 4, maxY = currY | 15; currY <= maxY; ++currY) {
                     for (int i = 0, currX = startX, currZ = startZ; i < 16; ++i, currX += incX, currZ += incZ) {
+                        if (!this.skyCouldRaise(currX + direction.x, currY, currZ + direction.z))
+                            continue;
                         this.appendToIncreaseQueue(encodeCoords(currX, currZ, currY, encodeOffset)
                             | this.encodeQueueLevel(15)
                             | (propagateDir << DIRECTION_SHIFT));
@@ -274,12 +276,18 @@ public class ScalarSkyEngine extends PulsarEngine {
         }
     }
 
+    /** Whether direct sky beside this cell could still brighten it. */
+    private boolean skyCouldRaise(final int worldX, final int worldY, final int worldZ) {
+        return this.couldRaise(15, this.getLightLevel(worldX, worldY, worldZ));
+    }
+
     /**
-     * After all columns are filled, discard directions whose destination is
-     * already full-strength direct sky. Only initial extrusion seeds are in
-     * this range; empty-section boundary seeds and incremental updates keep
-     * their original paths. The stops come from actual opacity lookups rather
-     * than the heightmap, including contextual and fluid values.
+     * After all columns are filled, discard directions whose destination
+     * cannot get any brighter: direct sky inside this chunk, and cells that
+     * the neighbour chunks have lit already. Only initial extrusion seeds are
+     * in this range; incremental updates keep their original paths. The stops
+     * come from actual opacity lookups rather than the heightmap, including
+     * contextual and fluid values.
      */
     private void trimInitialSkySeeds(final int firstSeed) {
         int write = firstSeed;
@@ -290,23 +298,24 @@ public class ScalarSkyEngine extends PulsarEngine {
                 this.increaseQueue[write++] = seed;
                 continue;
             }
-            final int x = (((int) seed & 63) - this.encodeOffsetX) & 15;
-            final int z = ((((int) seed >>> 6) & 63) - this.encodeOffsetZ) & 15;
+            final int worldX = ((int) seed & 63) - this.encodeOffsetX;
+            final int worldZ = (((int) seed >>> 6) & 63) - this.encodeOffsetZ;
+            final int x = worldX & 15;
+            final int z = worldZ & 15;
             final int y = (((int) seed >>> 12) & COORD_Y_MASK) - this.encodeOffsetY;
             final int column = x | (z << 4);
             int directions = (int) (seed >>> DIRECTION_SHIFT) & 63;
-            // Every destination removed here already has direct sky 15. Keep
-            // boundaries and the bottom of each column for normal attenuation.
-            if (x < 15 && y > this.initialSkyStops[column + 1]) {
+            // Keep the bottom of each column for normal attenuation.
+            if (x < 15 ? y > this.initialSkyStops[column + 1] : !this.skyCouldRaise(worldX + 1, y, worldZ)) {
                 directions &= ~(1 << AxisDirection.POSITIVE_X.ordinal());
             }
-            if (x > 0 && y > this.initialSkyStops[column - 1]) {
+            if (x > 0 ? y > this.initialSkyStops[column - 1] : !this.skyCouldRaise(worldX - 1, y, worldZ)) {
                 directions &= ~(1 << AxisDirection.NEGATIVE_X.ordinal());
             }
-            if (z < 15 && y > this.initialSkyStops[column + 16]) {
+            if (z < 15 ? y > this.initialSkyStops[column + 16] : !this.skyCouldRaise(worldX, y, worldZ + 1)) {
                 directions &= ~(1 << AxisDirection.POSITIVE_Z.ordinal());
             }
-            if (z > 0 && y > this.initialSkyStops[column - 16]) {
+            if (z > 0 ? y > this.initialSkyStops[column - 16] : !this.skyCouldRaise(worldX, y, worldZ - 1)) {
                 directions &= ~(1 << AxisDirection.NEGATIVE_Z.ordinal());
             }
             if (y - 1 > this.initialSkyStops[column]) {

@@ -196,6 +196,11 @@ public abstract class PulsarEngine extends LightEngineCache {
         return DIRECTION_SHIFT;
     }
 
+    /** Whether light of this level could brighten a neighbouring cell, even if that cell were plain air. */
+    protected boolean couldRaise(final int level, final int neighbour) {
+        return level - 1 > neighbour;
+    }
+
     protected boolean isBelowPropagationThreshold(final int level) {
         return level <= 1;
     }

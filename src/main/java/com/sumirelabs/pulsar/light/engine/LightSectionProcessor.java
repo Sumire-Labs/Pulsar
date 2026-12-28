@@ -293,6 +293,8 @@ final class LightSectionProcessor {
             if (currentNibble == null) {
                 continue;
             }
+            final int currentCacheIndex = chunkX + 5 * chunkZ + (5 * 5) * sectionY
+                + engine.chunkSectionIndexOffset;
             for (final PulsarEngine.AxisDirection direction : PulsarEngine.ONLY_HORIZONTAL_DIRECTIONS) {
                 final int neighbourOffsetX = direction.x;
                 final int neighbourOffsetZ = direction.z;
@@ -327,6 +329,13 @@ final class LightSectionProcessor {
                         final int localIndex = (worldX & 15) | ((worldZ & 15) << 4) | ((worldY & 15) << 8);
                         final int level = engine.getLightLevel(neighbourCacheIndex, localIndex);
                         if (engine.isBelowPropagationThreshold(level)) {
+                            continue;
+                        }
+                        // Most cells on this side of the border are already as bright as the neighbour could
+                        // make them.
+                        final int currentIndex = ((worldX - neighbourOffsetX) & 15)
+                            | (((worldZ - neighbourOffsetZ) & 15) << 4) | ((worldY & 15) << 8);
+                        if (!engine.couldRaise(level, engine.getLightLevel(currentCacheIndex, currentIndex))) {
                             continue;
                         }
                         final int edgeCacheIndex = (worldX >> 4) + 5 * (worldZ >> 4)

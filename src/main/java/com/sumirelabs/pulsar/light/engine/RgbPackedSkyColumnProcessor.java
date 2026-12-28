@@ -361,11 +361,16 @@ final class RgbPackedSkyColumnProcessor {
         }
         engine.performLightDecrease();
     }
+    /** Whether full white sky beside this cell could still brighten it. */
+    private boolean whiteCouldRaise(int x, int y, int z) {
+        return engine.couldRaise(PackedRgbLight.ALL_CHANNELS, engine.getLightLevel(x, y, z));
+    }
     /**
-     * Drops the directions of a full white direct seed that lead to a cell direct() already set to full
-     * white, as the scalar engine does. An open column above the terrain otherwise visits every air cell
-     * once per neighbour only to find nothing to raise. Tinted and sided seeds, chunk borders and the bottom
-     * of each white run keep their directions, so attenuation starts exactly where it did.
+     * Drops the directions of a full white direct seed that lead to a cell it cannot brighten, as the scalar
+     * engine does: one that direct() already set to full white, or one that a neighbour chunk has lit. An open
+     * column above the terrain otherwise visits every air cell once per neighbour only to find nothing to
+     * raise. Tinted and sided seeds and the bottom of each white run keep their directions, so attenuation
+     * starts exactly where it did.
      */
     private void trimWhiteSeeds(int firstSeed) {
         long[] queue = engine.increaseQueue;
@@ -377,17 +382,18 @@ final class RgbPackedSkyColumnProcessor {
                 queue[write++] = seed;
                 continue;
             }
-            int x = ((int) seed & 63) - engine.encodeOffsetX & 15,
-                z = ((int) (seed >> 6) & 63) - engine.encodeOffsetZ & 15;
+            int worldX = ((int) seed & 63) - engine.encodeOffsetX,
+                worldZ = ((int) (seed >> 6) & 63) - engine.encodeOffsetZ;
+            int x = worldX & 15, z = worldZ & 15;
             int y = ((int) (seed >> 12) & 0xFFFF) - engine.encodeOffsetY, column = x | z << 4;
             int directions = (int) (seed >>> shift) & 63;
-            if (x < 15 && y > whiteStops[column + 1])
+            if (x < 15 ? y > whiteStops[column + 1] : !whiteCouldRaise(worldX + 1, y, worldZ))
                 directions &= ~(1 << PulsarEngine.AxisDirection.POSITIVE_X.ordinal());
-            if (x > 0 && y > whiteStops[column - 1])
+            if (x > 0 ? y > whiteStops[column - 1] : !whiteCouldRaise(worldX - 1, y, worldZ))
                 directions &= ~(1 << PulsarEngine.AxisDirection.NEGATIVE_X.ordinal());
-            if (z < 15 && y > whiteStops[column + 16])
+            if (z < 15 ? y > whiteStops[column + 16] : !whiteCouldRaise(worldX, y, worldZ + 1))
                 directions &= ~(1 << PulsarEngine.AxisDirection.POSITIVE_Z.ordinal());
-            if (z > 0 && y > whiteStops[column - 16])
+            if (z > 0 ? y > whiteStops[column - 16] : !whiteCouldRaise(worldX, y, worldZ - 1))
                 directions &= ~(1 << PulsarEngine.AxisDirection.NEGATIVE_Z.ordinal());
             if (y - 1 > whiteStops[column])
                 directions &= ~(1 << PulsarEngine.AxisDirection.NEGATIVE_Y.ordinal());
@@ -407,13 +413,17 @@ final class RgbPackedSkyColumnProcessor {
                 break;
             checkNull(chunk.x, highest, chunk.z, false);
             for (var dir : PulsarEngine.ONLY_HORIZONTAL_DIRECTIONS) {
-                if (engine.getNibbleFromCache(chunk.x + dir.x, highest, chunk.z + dir.z) == null)
+                if (engine.getNibbleFromCache(chunk.x + dir.x, highest, chunk.z + dir.z) == null
+                    || engine.rgb.full(index(chunk.x + dir.x, highest, chunk.z + dir.z)))
                     continue;
                 int sx = chunk.x << 4 | (dir.x > 0 ? 15 : 0), sz = chunk.z << 4 | (dir.z > 0 ? 15 : 0);
                 for (int y = highest << 4; y <= (highest << 4 | 15); y++)
-                    for (int i = 0; i < 16; i++)
-                        engine.appendToIncreaseQueue(engine.entry(sx + (dir.x == 0 ? i : 0), y,
-                            sz + (dir.z == 0 ? i : 0), PackedRgbLight.ALL_CHANNELS, 1L << dir.ordinal(), 0));
+                    for (int i = 0; i < 16; i++) {
+                        int x = sx + (dir.x == 0 ? i : 0), z = sz + (dir.z == 0 ? i : 0);
+                        if (whiteCouldRaise(x + dir.x, y, z + dir.z))
+                            engine.appendToIncreaseQueue(
+                                engine.entry(x, y, z, PackedRgbLight.ALL_CHANNELS, 1L << dir.ordinal(), 0));
+                    }
             }
         }
         if (highest >= engine.minSection) {

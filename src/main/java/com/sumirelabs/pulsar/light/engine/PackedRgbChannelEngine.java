@@ -91,6 +91,10 @@ abstract class PackedRgbChannelEngine extends PulsarEngine {
         return PackedRgbLight.maxComponent(level) <= 1;
     }
     @Override
+    protected boolean couldRaise(int level, int neighbour) {
+        return PackedRgbLight.anyComponentGreater(PackedRgbLight.packedSubRGB(level, MIN_ABSORPTION), neighbour);
+    }
+    @Override
     protected boolean isMaxLight(int level) {
         return level == PackedRgbLight.ALL_CHANNELS;
     }
