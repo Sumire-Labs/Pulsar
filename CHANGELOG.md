@@ -5,6 +5,30 @@ All notable changes to Pulsar are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.5-beta] - 2026-12-28
+
+### Bug Fixes
+
+- **light**: Clear light behind freshly placed stairs and slabs ([`5b1785f`](https://github.com/Sumire-Labs/Pulsar/commit/5b1785fcf8119e654e5b8d6d8c9bff5fd3d5614d))
+- **light**: Darken weak lamps side by side only once ([`5c8264b`](https://github.com/Sumire-Labs/Pulsar/commit/5c8264b9c99274c76c02290d9d4da3436700adeb))
+- **light**: Fill dark cells at chunk borders ([`2100bed`](https://github.com/Sumire-Labs/Pulsar/commit/2100bede44693ef21032328f0d54a4a3e56ed004))
+- **rgb**: Let green and blue light into new chunks ([`d4a785b`](https://github.com/Sumire-Labs/Pulsar/commit/d4a785b97569d56a52cd4cdd50d2c3f54c00b01e))
+- **light**: Clear dark spots left where large builds were removed ([`d45b057`](https://github.com/Sumire-Labs/Pulsar/commit/d45b0570f43a915e5251dbb726eab2de7f21bc56))
+- **light**: Update sky light around large block changes ([`a1b7372`](https://github.com/Sumire-Labs/Pulsar/commit/a1b7372e4ffdd44e098b154d8d561df678c6a191))
+- **rgb**: Clear wrong light left by large builds near stained glass ([`f3f844d`](https://github.com/Sumire-Labs/Pulsar/commit/f3f844dba47a13bf789848b5e853d5e5a0ab8aaf))
+- **light**: Correct rare wrong sky light near large builds ([`f7ccce4`](https://github.com/Sumire-Labs/Pulsar/commit/f7ccce4a68b6926576b94d359c7dc07baf1118d1))
+
+### Performance
+
+- **compat**: Speed up chunk loading with Fluidlogged in tall worlds ([`bce0570`](https://github.com/Sumire-Labs/Pulsar/commit/bce05701be565360d0e23ae1c1d8be3bace6445e))
+- **light**: Only sample blocks that need it on chunk load ([`7833d6a`](https://github.com/Sumire-Labs/Pulsar/commit/7833d6afca23adbce644948f49150584ea1eebb4))
+- **light**: Send light back only where it went dark ([`9f2ce49`](https://github.com/Sumire-Labs/Pulsar/commit/9f2ce497ef170477e837e28c465c66af52bf86b5))
+- **light**: Skip sky light checks that cannot brighten anything ([`cd77fc0`](https://github.com/Sumire-Labs/Pulsar/commit/cd77fc0979fc48bd313dc99ae65a0d11dc789716))
+- **rgb**: Make block writes cheaper ([`b20deab`](https://github.com/Sumire-Labs/Pulsar/commit/b20deab1bd54c2de3315ac45cda6da2895499ad1))
+
+**Full Changelog**: https://github.com/Sumire-Labs/Pulsar/compare/0.8.4-release...0.8.5-beta
+
+
 ## [0.8.4-release] - 2026-12-26
 
 ### Bug Fixes
