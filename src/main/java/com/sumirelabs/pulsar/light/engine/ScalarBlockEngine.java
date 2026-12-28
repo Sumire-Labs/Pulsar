@@ -575,18 +575,9 @@ public class ScalarBlockEngine extends PulsarEngine {
             final int propagatedLevel = (int) ((queueValue >>> LIGHT_LEVEL_SHIFT) & 0xF);
             final AxisDirection[] checkDirections = OLD_CHECK_DIRECTIONS[(int) ((queueValue >>> DIRECTION_SHIFT) & 63)];
 
-            final boolean hasSidedTransparent = (queueValue & FLAG_HAS_SIDED_TRANSPARENT_BLOCKS) != 0L;
-            int srcBlockedFaces = 0;
-            if (hasSidedTransparent) {
-                final int srcIdx = (posX >> 4) + 5 * (posZ >> 4) + (5 * 5) * (posY >> 4) + sectionOffset;
-                final IBlockState srcState = this.getBlockStateFast(srcIdx, posX & 15, posY & 15, posZ & 15);
-                srcBlockedFaces = LightInfo.faceBits(this.lightInfoAt(srcState, posX, posY, posZ));
-            }
-
+            // Closed faces do not hold the darkness back. The block may be new here, with light behind it that
+            // passed before it was placed, and some faces take light in without letting any out.
             for (final AxisDirection propagate : checkDirections) {
-                if ((srcBlockedFaces & (1 << propagate.ordinal())) != 0)
-                    continue;
-
                 final int offX = posX + propagate.x;
                 final int offY = posY + propagate.y;
                 final int offZ = posZ + propagate.z;
@@ -704,8 +695,7 @@ public class ScalarBlockEngine extends PulsarEngine {
                     }
                     queue[queueLength++] = encodeCoords(offX, offZ, offY, encodeOffset)
                         | this.encodeQueueLevel(targetLevel)
-                        | (propagate.everythingButTheOppositeDirection << DIRECTION_SHIFT)
-                        | sFlag;
+                        | (propagate.everythingButTheOppositeDirection << DIRECTION_SHIFT);
                 }
             }
         }

@@ -5,6 +5,8 @@ package com.sumirelabs.pulsar.light.engine;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
@@ -19,9 +21,23 @@ class ReferenceLightSolverTest {
     @TempDir Path directory;
     @Test
     void propagationAndIncrementalEditsMatchIndependentRelaxation() throws Exception {
+        String output = run();
+        assertTrue(output.contains("REFERENCE_LIGHT_PASS comparisons=1472 cellsPerComparison=16384"), output);
+        output.lines().filter(s -> s.startsWith("REFERENCE_LIGHT_PASS")).forEach(System.out::println);
+    }
+
+    @Test
+    void randomEditsMatchIndependentRelaxation() throws Exception {
+        String output = run("6", "30");
+        assertTrue(output.contains("RANDOM_EDITS_PASS"), output);
+    }
+
+    private String run(String... arguments) throws Exception {
         Path log = directory.resolve("reference.log");
-        Process child = ProbeJvm.builder(log.getParent(),
-            "-cp", ProbeJvm.classpath("classpath"), ReferenceLightProbe.class.getName())
+        var command = new ArrayList<>(
+            List.of("-cp", ProbeJvm.classpath("classpath"), ReferenceLightProbe.class.getName()));
+        command.addAll(List.of(arguments));
+        Process child = ProbeJvm.builder(log.getParent(), command)
             .redirectErrorStream(true).redirectOutput(log.toFile()).start();
         if (!child.waitFor(60, TimeUnit.SECONDS)) {
             child.destroyForcibly();
@@ -29,8 +45,7 @@ class ReferenceLightSolverTest {
         }
         String output = new String(Files.readAllBytes(log), java.nio.charset.StandardCharsets.UTF_8);
         assertEquals(0, child.exitValue(), output);
-        assertTrue(output.contains("REFERENCE_LIGHT_PASS comparisons=1440 cellsPerComparison=16384"), output);
-        output.lines().filter(s -> s.startsWith("REFERENCE_LIGHT_PASS")).forEach(System.out::println);
+        return output;
     }
 
 }

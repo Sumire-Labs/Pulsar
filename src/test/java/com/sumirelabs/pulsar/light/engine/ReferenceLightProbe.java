@@ -19,17 +19,20 @@ import net.minecraft.init.Blocks;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.item.EnumDyeColor;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
+import net.minecraftforge.fml.common.registry.ForgeRegistries;
 
 import static com.sumirelabs.pulsar.light.engine.ReferenceLightSolver.*;
 
 /** Real scalar, packed and component BFS kernels compared with a separate specification. */
 public final class ReferenceLightProbe {
 
-    private static final Map<Kind, IBlockState> STATES = new EnumMap<>(Kind.class);
+    static final Map<Kind, IBlockState> STATES = new EnumMap<>(Kind.class);
     private static final class DirectionalBlock extends Block implements FaceLightOcclusion {
 
         private final int top, bottom;
@@ -51,33 +54,69 @@ public final class ReferenceLightProbe {
         }
 
     }
-    public static void main(String[] args) throws Exception {
+    /** A partial block of low opacity whose bottom is solid. */
+    private static final class TrayBlock extends Block {
+
+        TrayBlock() {
+            super(Material.GLASS);
+            setLightOpacity(2);
+            setRegistryName("pulsar_test", "tray");
+        }
+        @Override
+        public boolean isFullCube(IBlockState state) {
+            return false;
+        }
+        @Override
+        public boolean isOpaqueCube(IBlockState state) {
+            return false;
+        }
+        @Override
+        public boolean isSideSolid(IBlockState state, IBlockAccess world, BlockPos pos, EnumFacing side) {
+            return side == EnumFacing.DOWN;
+        }
+
+    }
+    /** Registers one block of every kind. */
+    static void registerKinds() throws Exception {
         Bootstrap.register();
         var mods = net.minecraftforge.fml.common.Loader.class.getDeclaredField("namedMods");
         mods.setAccessible(true);
         if (mods.get(net.minecraftforge.fml.common.Loader.instance()) == null)
             mods.set(net.minecraftforge.fml.common.Loader.instance(), new HashMap<>());
+        Block tray = new TrayBlock();
+        ForgeRegistries.BLOCKS.register(tray);
         FaceOcclusion.registerDefaults();
         BlockLightColors.defaults();
         BlockLightFilters.defaults();
         STATES.put(Kind.AIR, Blocks.AIR.getDefaultState());
         STATES.put(Kind.STONE, Blocks.STONE.getDefaultState());
         STATES.put(Kind.DIRECTIONAL, new DirectionalBlock(0, 0, 0).getDefaultState());
+        STATES.put(Kind.TRAY, tray.getDefaultState());
         STATES.put(Kind.GLASS, Blocks.GLASS.getDefaultState());
         STATES.put(Kind.WATER, Blocks.WATER.getDefaultState());
         STATES.put(Kind.RED_GLASS, Blocks.STAINED_GLASS.getStateFromMeta(EnumDyeColor.RED.getMetadata()));
         STATES.put(Kind.BLUE_GLASS, Blocks.STAINED_GLASS.getStateFromMeta(EnumDyeColor.BLUE.getMetadata()));
+        STATES.put(Kind.TINTED, new Block(Material.GLASS).setLightOpacity(0).getDefaultState());
+        BlockLightFilters.register(STATES.get(Kind.TINTED), 0, 4, 4);
         STATES.put(Kind.TOP_SLAB,
             Blocks.WOODEN_SLAB.getDefaultState().withProperty(BlockSlab.HALF, BlockSlab.EnumBlockHalf.TOP));
         STATES.put(Kind.BOTTOM_SLAB,
             Blocks.WOODEN_SLAB.getDefaultState().withProperty(BlockSlab.HALF, BlockSlab.EnumBlockHalf.BOTTOM));
-        for (Kind kind : List.of(Kind.STRONG, Kind.WEAK)) {
-            int level = kind == Kind.STRONG ? 15 : 6;
+        for (Kind kind : List.of(Kind.STRONG, Kind.WEAK, Kind.GREEN)) {
+            int level = kind == Kind.STRONG ? 15 : kind == Kind.WEAK ? 6 : 10;
             var state = new Block(Material.ROCK).setLightOpacity(0).setLightLevel(level / 15f).getDefaultState();
             STATES.put(kind, state);
-            BlockLightColors.registerEmission(state, kind == Kind.STRONG ? 0xF24 : 0x161);
+            BlockLightColors.registerEmission(state,
+                kind == Kind.STRONG ? 0xF24 : kind == Kind.WEAK ? 0x161 : 0x0A0);
         }
         BlockLightColors.freeze();
+    }
+    public static void main(String[] args) throws Exception {
+        registerKinds();
+        if (args.length != 0) {
+            randomEdits(Integer.parseInt(args[0]), Integer.parseInt(args[1]));
+            return;
+        }
         verifySkyColumnEdits();
         verifyPackedSkyNullChecks();
         int comparisons = 0;
@@ -139,6 +178,16 @@ public final class ReferenceLightProbe {
                     f.change(24, 4, 26, Kind.AIR);
                     f.compare("blue gate removal");
                     comparisons++;
+                    // A tray between two lamps. Its bottom takes in light but lets none out, so removing the upper
+                    // lamp must look behind that face to find the lower one again.
+                    if (f.scalar || f.packed) {
+                        f.change(new int[][]{{26, 12, 6}, {26, 11, 6}, {26, 10, 6}, {26, 9, 6}},
+                            new Kind[]{Kind.STRONG, Kind.TRAY, Kind.AIR, Kind.STRONG});
+                        f.compare("tray setup");
+                        f.change(26, 12, 6, Kind.AIR);
+                        f.compare("tray");
+                        comparisons += 2;
+                    }
                     // Edits inside lit air: sources brighter or dimmer than the light already there, and
                     // transparent or opaque blocks placed and broken next to it.
                     Random random = new Random(seed * 31L + kind);
@@ -152,6 +201,36 @@ public final class ReferenceLightProbe {
                     }
                 }
         System.out.println("REFERENCE_LIGHT_PASS comparisons=" + comparisons + " cellsPerComparison=" + SIZE);
+    }
+
+    /** Random edits around the corner that all four chunks share, alone and in batches. */
+    private static void randomEdits(int seeds, int edits) throws Exception {
+        // Every kind, or mostly open space in which the light of several lamps overlaps.
+        Kind[] all = Kind.values(), open = {Kind.AIR, Kind.AIR, Kind.AIR, Kind.AIR, Kind.STONE, Kind.TRAY, Kind.TRAY,
+            Kind.STRONG, Kind.WEAK};
+        for (int kind : new int[]{0, 1, 5, 6})
+            for (int seed = 0; seed < seeds; seed++) {
+                Fixture f = new Fixture(kind, 0, seed);
+                f.flood();
+                Random random = new Random(seed * 7919L + kind);
+                Kind[] placed = (seed & 1) == 0 ? all : open;
+                for (int i = 0; i < edits; i++) {
+                    // One chunk per batch, as the light queue runs it.
+                    int cornerX = random.nextBoolean() ? 11 : 16, cornerZ = random.nextBoolean() ? 11 : 16;
+                    Map<Integer, int[]> cells = new LinkedHashMap<>();
+                    for (int n = 1 + random.nextInt(8); n > 0; n--) {
+                        int x = cornerX + random.nextInt(5), y = 1 + random.nextInt(14), z = cornerZ + random.nextInt(5);
+                        cells.put(index(x, y, z), new int[]{x, y, z});
+                    }
+                    int[][] positions = cells.values().toArray(new int[0][]);
+                    Kind[] values = new Kind[positions.length];
+                    Arrays.setAll(values, n -> placed[random.nextInt(placed.length)]);
+                    f.change(positions, values);
+                    f.compare("random seed=" + seed + " edit=" + i + " " + Arrays.deepToString(positions)
+                        + Arrays.toString(values));
+                }
+            }
+        System.out.println("RANDOM_EDITS_PASS");
     }
 
     private static void verifySkyColumnEdits() throws Exception {

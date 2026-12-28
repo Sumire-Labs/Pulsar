@@ -223,11 +223,11 @@ abstract class PackedRgbChannelEngine extends PulsarEngine {
             int x = ((int) value & 63) - encodeOffsetX, z = ((int) (value >> 6) & 63) - encodeOffsetZ;
             int y = ((int) (value >> 12) & COORD_Y_MASK) - encodeOffsetY;
             beforePropagation(x, y, z);
-            int level = PackedRgbLight.decodeQueueLevel(value), blocked = sourceFaces(value, x, y, z);
+            int level = PackedRgbLight.decodeQueueLevel(value);
             AxisDirection[] directions = OLD_CHECK_DIRECTIONS[(int) (value >>> RGB_DIRECTION_SHIFT) & 63];
+            // Closed faces do not hold the darkness back. The block may be new here, with light behind it that
+            // passed before it was placed, and some faces take light in without letting any out.
             for (AxisDirection direction : directions) {
-                if ((blocked & 1 << direction.ordinal()) != 0)
-                    continue;
                 int nx = x + direction.x, ny = y + direction.y, nz = z + direction.z, idx = section(nx, ny, nz);
                 if (idx < 0 || idx >= nibbleCache.length || nibbleCache[idx] == null)
                     continue;
@@ -261,8 +261,7 @@ abstract class PackedRgbChannelEngine extends PulsarEngine {
                         }
                         queue = resizeDecreaseQueue();
                     }
-                    queue[length++] = entry(nx, ny, nz, decrease, direction.everythingButTheOppositeDirection,
-                        sided(info));
+                    queue[length++] = entry(nx, ny, nz, decrease, direction.everythingButTheOppositeDirection, 0);
                 }
             }
         }

@@ -8,7 +8,8 @@ package com.sumirelabs.pulsar.light.engine;
 final class ReferenceLightSolver {
 
     enum Kind {
-        AIR, STONE, WATER, GLASS, RED_GLASS, BLUE_GLASS, TOP_SLAB, BOTTOM_SLAB, STRONG, WEAK, DIRECTIONAL
+        AIR, STONE, WATER, GLASS, RED_GLASS, BLUE_GLASS, TINTED, TOP_SLAB, BOTTOM_SLAB, STRONG, WEAK, GREEN,
+        DIRECTIONAL, TRAY
     }
     static final int WIDTH = 32, HEIGHT = 16, SIZE = WIDTH * WIDTH * HEIGHT;
     private static final int[][] STEPS = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
@@ -17,6 +18,8 @@ final class ReferenceLightSolver {
         return x + WIDTH * (z + WIDTH * y);
     }
     static int emission(Kind kind, int channel, boolean scalar, boolean sky) {
+        if (kind == Kind.GREEN && !sky)
+            return scalar || channel == 1 ? 10 : 0;
         if (kind != Kind.STRONG && kind != Kind.WEAK)
             return 0;
         if (sky)
@@ -33,10 +36,24 @@ final class ReferenceLightSolver {
             return 3;
         if (!scalar && (kind == Kind.RED_GLASS && channel != 0 || kind == Kind.BLUE_GLASS && channel != 2))
             return 15;
-        return 1;
+        return !scalar && kind == Kind.TINTED && channel != 0 ? 4 : 1;
+    }
+    /** What light loses on a step from one cell into the next, or 16 where a closed face stops it. */
+    static int loss(Kind source, Kind dest, int dx, int dy, int dz, int channel, boolean scalar) {
+        if (closed(dest, -dy) || blocksExit(source, dy)
+            || dz != 0 && (dest == Kind.DIRECTIONAL || source == Kind.DIRECTIONAL)
+            || dy == 0 && slab(dest) && slab(source) && dest != source)
+            return 16;
+        if (dest == Kind.DIRECTIONAL && dx > 0)
+            return 5;
+        return dest == Kind.TRAY && dy > 0 ? 2 : absorption(dest, channel, scalar);
     }
     private static boolean closed(Kind kind, int dy) {
         return kind == Kind.TOP_SLAB && dy > 0 || kind == Kind.BOTTOM_SLAB && dy < 0;
+    }
+    /** Light from below enters a tray through its solid bottom, at the cost of its opacity. None leaves there. */
+    private static boolean blocksExit(Kind kind, int dy) {
+        return closed(kind, dy) || kind == Kind.TRAY && dy < 0;
     }
     private static boolean slab(Kind kind) {
         return kind == Kind.TOP_SLAB || kind == Kind.BOTTOM_SLAB;
@@ -57,13 +74,7 @@ final class ReferenceLightSolver {
                                 int nx = x + step[0], ny = y + step[1], nz = z + step[2];
                                 if (nx < 0 || nx >= WIDTH || ny < 0 || ny >= HEIGHT || nz < 0 || nz >= WIDTH)
                                     continue;
-                                Kind source = cells[index(nx, ny, nz)];
-                                if (closed(dest, step[1]) || closed(source, -step[1])
-                                    || step[2] != 0 && (dest == Kind.DIRECTIONAL || source == Kind.DIRECTIONAL))
-                                    continue;
-                                if (step[1] == 0 && slab(dest) && slab(source) && dest != source)
-                                    continue;
-                                int loss = dest == Kind.DIRECTIONAL && step[0] < 0 ? 5 : absorption(dest, c, scalar);
+                                int loss = loss(cells[index(nx, ny, nz)], dest, -step[0], -step[1], -step[2], c, scalar);
                                 level = Math.max(level, light[c][index(nx, ny, nz)] - loss);
                             }
                             if (level != light[c][p]) {
