@@ -4,11 +4,14 @@
 
 package com.sumirelabs.pulsar.mixin;
 
+import java.util.concurrent.atomic.AtomicLongFieldUpdater;
+
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.sumirelabs.pulsar.rgb.*;
+import com.sumirelabs.pulsar.util.StoreFence;
 
 import net.minecraft.util.BitArray;
 import net.minecraft.world.chunk.*;
@@ -19,6 +22,9 @@ public abstract class MixinRgbFilterPalette implements RgbFilterPalette {
 
     @Shadow protected IBlockStatePalette palette;
     @Shadow protected BitArray storage;
+    @Unique private static final AtomicLongFieldUpdater<BlockStateContainer> pulsar$FILTER_REVISION = AtomicLongFieldUpdater
+        .newUpdater(BlockStateContainer.class, "pulsar$filterRevision");
+    /** Odd while a write is under way. */
     @Unique private volatile long pulsar$filterRevision;
     @Unique private int pulsar$filterWriteDepth;
     @Unique private volatile Cache pulsar$filterCache;
@@ -41,13 +47,21 @@ public abstract class MixinRgbFilterPalette implements RgbFilterPalette {
     }
     @Unique
     private void pulsar$beginFilterWrite() {
-        if (pulsar$filterWriteDepth++ == 0)
-            ++pulsar$filterRevision;
+        if (pulsar$filterWriteDepth++ == 0) {
+            pulsar$advanceFilterRevision();
+            // Readers must see the odd revision before any part of the write.
+            StoreFence.storeStore();
+        }
     }
     @Unique
     private void pulsar$endFilterWrite() {
         if (--pulsar$filterWriteDepth == 0)
-            ++pulsar$filterRevision;
+            pulsar$advanceFilterRevision();
+    }
+    /** Ordered after the stores before it. A volatile store would also stall the game thread at every block write. */
+    @Unique
+    private void pulsar$advanceFilterRevision() {
+        pulsar$FILTER_REVISION.lazySet((BlockStateContainer) (Object) this, pulsar$filterRevision + 1);
     }
     public void pulsar$invalidateSkyFilterCache() {
         pulsar$filterCache = null;
