@@ -119,8 +119,7 @@ public final class ChunkLightHelper {
         final ExtendedBlockStorage[] storageArrays, final int sectionMask) {
         final int minLight = heightContext.getMinLightSection();
         for (int i = 0; i < skyNibbles.length; ++i) {
-            final SWMRNibbleArray skyNib = skyNibbles[i];
-            if (skyNib == null)
+            if (skyNibbles[i] == null)
                 continue;
 
             final int sectionY = i + minLight;
@@ -134,23 +133,7 @@ public final class ChunkLightHelper {
             if (vanilla == null)
                 continue;
 
-            final byte[] vanillaData = vanilla.getData();
-            // Copy under the nibble's monitor: updateVisible() mutates the
-            // visible array in place under the same lock, and an unlocked
-            // arraycopy from another worker could publish torn bytes.
-            synchronized (skyNib) {
-                final byte[] data = skyNib.getVisibleData();
-                if (data != null) {
-                    System.arraycopy(data, 0, vanillaData, 0, SWMRNibbleArray.ARRAY_SIZE);
-                } else if (skyNib.isUninitialisedVisible()) {
-                    // UNINIT means "exists, all zero" (upstream reads it as
-                    // 0). Filling 0xFF here painted every enclosed cave and
-                    // ocean floor section fully bright.
-                    Arrays.fill(vanillaData, (byte) 0);
-                }
-                // NULL state: leave the vanilla nibble untouched — the
-                // vanilla column fill already approximates open-sky sections.
-            }
+            copyVisibleSky(heightContext, skyNibbles, sectionY, vanilla.getData());
         }
     }
 
@@ -216,9 +199,12 @@ public final class ChunkLightHelper {
             copyVisibleSection(blockNibbles == null || index < 0 ? null : blockNibbles[index],
                 blockArr.getData(), false);
         }
-        if (skyArr == null)
-            return;
-        final byte[] destination = skyArr.getData();
+        if (skyArr != null)
+            copyVisibleSky(heightContext, skyNibbles, sectionY, skyArr.getData());
+    }
+
+    private static void copyVisibleSky(final WorldHeightContext heightContext, final SWMRNibbleArray[] skyNibbles,
+        final int sectionY, final byte[] destination) {
         if (sectionY < heightContext.getMinLightSection()) {
             Arrays.fill(destination, (byte) 0);
             return;
@@ -229,6 +215,7 @@ public final class ChunkLightHelper {
         }
         // A missing sky section inherits the bottom layer of the first
         // materialized section above, rather than unconditionally full daylight.
+        final int index = heightContext.getLightSectionIndex(sectionY);
         for (int i = index; i < skyNibbles.length; i++) {
             final SWMRNibbleArray nibble = skyNibbles[i];
             if (nibble == null)

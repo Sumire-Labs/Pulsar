@@ -97,6 +97,27 @@ class ChunkLightHelperTest {
         assertEquals(3, storage[0].getSkyLight().get(0, 0, 0));
     }
 
+    @Test
+    void vanillaGetsTheLightThatUnsetSectionsShow() {
+        final WorldHeightContext height = WorldHeightContext.VANILLA;
+        final SWMRNibbleArray[] sky = randomNibbles(height, new Random(3));
+        final ExtendedBlockStorage[] storage = new ExtendedBlockStorage[16];
+        for (int sectionY = 0; sectionY < 16; sectionY++) {
+            final int index = height.getLightSectionIndex(sectionY);
+            if (sectionY % 3 != 0 || sky[index] == null)
+                sky[index] = new SWMRNibbleArray(null, true);
+            storage[sectionY] = new ExtendedBlockStorage(sectionY << 4, true);
+            // The light from before the section was unset.
+            java.util.Arrays.fill(storage[sectionY].getSkyLight().getData(), (byte) 0x42);
+        }
+        ChunkLightHelper.syncSkyToVanilla(height, sky, storage);
+        for (int i = 0; i < 16 * 4096; i++) {
+            final int x = i & 15, z = i >> 4 & 15, y = i >> 8;
+            assertEquals(ChunkLightHelper.getSkyLight(height, sky, x, y, z),
+                storage[y >> 4].getSkyLight().get(x, y & 15, z));
+        }
+    }
+
     private static SWMRNibbleArray[] randomNibbles(WorldHeightContext height, Random random) {
         final SWMRNibbleArray[] result = new SWMRNibbleArray[height.getTotalLightSections()];
         for (int i = 0; i < result.length; i++) {

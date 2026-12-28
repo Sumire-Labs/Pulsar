@@ -74,8 +74,19 @@ public class ScalarSkyEngine extends PulsarEngine {
     }
 
     @Override
+    protected void updateVisible() {
+        super.updateVisible();
+        this.releaseSections();
+    }
+
+    @Override
+    protected void releaseSections() {
+        this.columnProcessor.unsetUnneededSections();
+    }
+
+    @Override
     protected void onDestroyCaches() {
-        this.columnProcessor.clearRemovedNibbles();
+        this.columnProcessor.clearCaches();
     }
 
     private void rewriteNibbleCacheForSkylight() {

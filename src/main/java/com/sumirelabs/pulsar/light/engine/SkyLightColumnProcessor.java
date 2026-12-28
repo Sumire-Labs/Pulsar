@@ -5,6 +5,7 @@
 package com.sumirelabs.pulsar.light.engine;
 
 import java.util.Arrays;
+import java.util.BitSet;
 
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
 
@@ -26,6 +27,8 @@ final class SkyLightColumnProcessor {
     private final ScalarSkyEngine engine;
     private final boolean[] nullPropagationChecks;
     private final SWMRNibbleArray[] removedNibbleCache;
+    /** Cache indices of the sections to unset at the end of a task. */
+    private final BitSet unneededSections = new BitSet();
     private final int[] columnMaxY = new int[COLUMN_COUNT];
     private final long[] changedColumnMask = new long[COLUMN_MASK_WORDS];
 
@@ -107,11 +110,33 @@ final class SkyLightColumnProcessor {
     }
 
     void setNibbleNull(final int chunkX, final int chunkY, final int chunkZ) {
-        final SWMRNibbleArray nibble = this.engine.getNibbleFromCache(chunkX, chunkY, chunkZ);
-        if (nibble != null) {
-            this.engine.assertWriteChunk(chunkX, chunkZ);
-            nibble.setNull();
+        this.engine.assertWriteChunk(chunkX, chunkZ);
+        this.unneededSections.set(chunkX + 5 * chunkZ + (5 * 5) * chunkY + this.engine.chunkSectionIndexOffset);
+    }
+
+    /**
+     * Unsets the sections without blocks around them. From then on, they show the light of the section above. This
+     * waits for the end of a task: where blocks were just removed, the new light has to spread first. A section whose
+     * light still differs from the one above keeps it until a later task.
+     */
+    void unsetUnneededSections() {
+        final SWMRNibbleArray[] cache = this.engine.nibbleCache;
+        int index = this.unneededSections.length();
+        while ((index = this.unneededSections.previousSetBit(index - 1)) >= 0) {
+            final SWMRNibbleArray nibble = cache[index];
+            if (nibble == null || nibble.isNullNibbleUpdating())
+                continue;
+            SWMRNibbleArray above = null;
+            for (int next = index + 5 * 5; above == null && next < cache.length; next += 5 * 5) {
+                if (cache[next] != null && !cache[next].isNullNibbleUpdating())
+                    above = cache[next];
+            }
+            if (nibble.isExtrudedFrom(above)) {
+                nibble.setNull();
+                this.engine.publishCacheNibble(index, nibble, false);
+            }
         }
+        this.unneededSections.clear();
     }
 
     void rewriteNibbleCache() {
@@ -130,8 +155,9 @@ final class SkyLightColumnProcessor {
         }
     }
 
-    void clearRemovedNibbles() {
+    void clearCaches() {
         Arrays.fill(this.removedNibbleCache, null);
+        this.unneededSections.clear();
     }
 
     void resetNullPropagationChecks() {

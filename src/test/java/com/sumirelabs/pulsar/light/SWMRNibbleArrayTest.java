@@ -197,6 +197,30 @@ class SWMRNibbleArrayTest {
     }
 
     @Test
+    void sectionIsExtrudedOnlyIfEveryCellMatchesTheLayerAbove() {
+        final Random random = new Random(4);
+        final byte[] bytes = new byte[SWMRNibbleArray.ARRAY_SIZE];
+        random.nextBytes(bytes);
+        final SWMRNibbleArray dark = new SWMRNibbleArray();
+        dark.setZero();
+        for (final SWMRNibbleArray above : new SWMRNibbleArray[]{null, full(), dark, new SWMRNibbleArray(bytes)}) {
+            final SWMRNibbleArray section = new SWMRNibbleArray();
+            if (above == null)
+                section.setFull();
+            else
+                section.extrudeLower(above);
+            assertTrue(section.isExtrudedFrom(above));
+            for (int n = 0; n < 200; n++) {
+                final int cell = random.nextInt(4096), light = section.getUpdating(cell);
+                section.set(cell, light ^ 1 + random.nextInt(15));
+                assertFalse(section.isExtrudedFrom(above));
+                section.set(cell, light);
+                assertTrue(section.isExtrudedFrom(above));
+            }
+        }
+    }
+
+    @Test
     void snapshotsAndVanillaConversionsAreIndependentCopies() {
         final SWMRNibbleArray n = full();
         final byte[] saved = n.getSaveState().data;

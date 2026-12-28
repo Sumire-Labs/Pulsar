@@ -223,6 +223,9 @@ public abstract class PulsarEngine extends LightEngineCache {
 
     protected abstract void setNibbleNull(final int chunkX, final int chunkY, final int chunkZ);
 
+    /** Unsets those sections that {@link #setNibbleNull} could not unset before the light around them is settled. */
+    protected void releaseSections() {}
+
     protected abstract void propagateBlockChanges(final Chunk atChunk, final int blockX, final int blockY,
         final int blockZ);
 
@@ -421,6 +424,7 @@ public abstract class PulsarEngine extends LightEngineCache {
                     this.lightChunk(chunk, false);
                     if (this.wasQueueOverflowed())
                         throw new IllegalStateException("Batch relight BFS overflow");
+                    this.releaseSections();
                     // Sky topology can replace cached nibble references for neighbours too.
                     for (final Chunk cached : this.chunkCache) {
                         if (cached == null)

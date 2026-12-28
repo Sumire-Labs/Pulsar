@@ -237,6 +237,20 @@ public final class SWMRNibbleArray {
         this.updatingWritable = !this.fullFlag && !this.zeroFlag;
     }
 
+    /** Whether every layer is like the bottom one of the section above, or full where there is none above. */
+    public boolean isExtrudedFrom(final SWMRNibbleArray above) {
+        if (this.fullFlag && (above == null || above.fullFlag))
+            return true;
+        final byte[] source = above == null ? FULL_BYTES : above.storageUpdating;
+        final byte[] own = this.storageUpdating;
+        for (int offset = 0; offset < ARRAY_SIZE; offset += Long.BYTES) {
+            final long expected = source == null ? 0L : ByteArrays.getLongLE(source, offset & (ARRAY_SIZE / 16 - 1));
+            if ((own == null ? 0L : ByteArrays.getLongLE(own, offset)) != expected)
+                return false;
+        }
+        return true;
+    }
+
     public void setFull() {
         this.updatingWritable = false;
         if (this.stateUpdating != INIT_STATE_HIDDEN) {
