@@ -518,6 +518,12 @@ public abstract class PulsarEngine extends LightEngineCache {
         this.sectionProcessor.checkChunkEdge(chunkX, chunkY, chunkZ);
     }
 
+    /** Whether light can come from a cached section. Null sections of plain open sky do not count. */
+    protected boolean mayHoldLight(final int cacheIndex) {
+        final SWMRNibbleArray nibble = this.nibbleCache[cacheIndex];
+        return nibble != null && nibble.isInitialisedUpdating();
+    }
+
     protected boolean areBothEdgeSectionsFull(final int currentIndex, final int neighbourIndex) {
         return this.nibbleCache[currentIndex].isFullUpdating()
             && this.nibbleCache[neighbourIndex].isFullUpdating();

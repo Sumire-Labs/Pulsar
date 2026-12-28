@@ -95,6 +95,10 @@ abstract class PackedRgbChannelEngine extends PulsarEngine {
         return level == PackedRgbLight.ALL_CHANNELS;
     }
     @Override
+    protected boolean mayHoldLight(int idx) {
+        return rgb.mayHoldLight(idx);
+    }
+    @Override
     protected boolean areBothEdgeSectionsFull(int a, int b) {
         return rgb.full(a) && rgb.full(b);
     }

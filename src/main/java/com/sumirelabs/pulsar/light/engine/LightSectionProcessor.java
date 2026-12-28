@@ -299,8 +299,7 @@ final class LightSectionProcessor {
                 final int neighbourCacheIndex = (chunkX + neighbourOffsetX)
                     + 5 * (chunkZ + neighbourOffsetZ) + (5 * 5) * sectionY
                     + engine.chunkSectionIndexOffset;
-                if (engine.nibbleCache[neighbourCacheIndex] == null
-                    || !engine.nibbleCache[neighbourCacheIndex].isInitialisedUpdating()) {
+                if (!engine.mayHoldLight(neighbourCacheIndex)) {
                     continue;
                 }
 

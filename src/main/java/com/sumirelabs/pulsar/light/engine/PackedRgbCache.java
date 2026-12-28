@@ -369,6 +369,15 @@ final class PackedRgbCache {
         if (chunk != null)
             touched.add(chunk);
     }
+    /** Any colour counts: light without red leaves the red plane unused. */
+    boolean mayHoldLight(int idx) {
+        if (packed[idx] != null)
+            return true;
+        for (var plane : planes)
+            if (plane[idx] != null && plane[idx].isInitialisedUpdating())
+                return true;
+        return false;
+    }
     boolean full(int idx) {
         if (packed[idx] != null) {
             for (int value : packAllRows(idx))
