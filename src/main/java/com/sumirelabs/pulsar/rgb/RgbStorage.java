@@ -10,6 +10,7 @@ import com.sumirelabs.pulsar.util.ByteArrays;
 /** Mutable engine storage, written only inside its lighting-lane reservation. */
 public final class RgbStorage {
 
+    public static final int NO_FILTER = Integer.MIN_VALUE;
     private static final byte[] FULL_SKY = RgbSnapshot.saturatedPlane();
     /** Word-at-a-time scan for any nonzero nibble. */
     private static boolean hasLight(byte[] bytes) {
@@ -18,6 +19,8 @@ public final class RgbStorage {
     public final SWMRNibbleArray[][] channels = new SWMRNibbleArray[3][];
     public final boolean[][] empty = new boolean[3][];
     public final int minSection;
+    /** Position of a block in the chunk that colors sky light, such as stained glass: y << 8 | z << 4 | x. */
+    public int filter = NO_FILTER;
     public RgbStorage(int minSection, int count) {
         this(minSection, count, true);
     }

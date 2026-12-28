@@ -30,6 +30,15 @@ final class RgbPackedSkyChannelEngine extends PackedRgbChannelEngine {
         columns.setNull(cx, cy, cz);
     }
     @Override
+    protected void updateVisible() {
+        releaseSections();
+        super.updateVisible();
+    }
+    @Override
+    protected void releaseSections() {
+        columns.unsetUnneeded();
+    }
+    @Override
     protected void onDestroyCaches() {
         super.onDestroyCaches();
         columns.clear();
@@ -63,10 +72,12 @@ final class RgbPackedSkyChannelEngine extends PackedRgbChannelEngine {
         super.checkChunkEdges(chunk, from, to);
     }
     // A decrease passing a tinted direct cell must restore it like a source; it is not 15,
-    // so the decrease does not keep it on its own.
+    // so the decrease does not keep it on its own. A cell with less light is in a column that
+    // just changed: the task for that column brings the new light, and spreads it.
     @Override
-    protected int decreaseSource(IBlockState state, boolean air, int x, int y, int z) {
-        return columns.tintedDirectAt(x, y, z);
+    protected int decreaseSource(IBlockState state, boolean air, int level, int x, int y, int z) {
+        int direct = columns.tintedDirectAt(x, y, z);
+        return direct & ~PackedRgbLight.maskWhereGreater(direct, level);
     }
     @Override
     protected void checkBlock(int x, int y, int z) {
@@ -84,6 +95,10 @@ final class RgbPackedSkyChannelEngine extends PackedRgbChannelEngine {
         int level = expect & RgbPackedSkyColumnProcessor.fullMask(expect) | columns.tintedDirectAt(x, y, z);
         if (level == PackedRgbLight.ALL_CHANNELS || PackedRgbLight.anyComponentGreater(level, expect))
             return level;
+        return neighbourLight(x, y, z, level, expect);
+    }
+    /** The brightest of {@code level} and what the cells around give, or the first value above {@code expect}. */
+    int neighbourLight(int x, int y, int z, int level, int expect) {
         var state = getBlockState(x, y, z);
         int info = lightInfoAt(state, x, y, z);
         int filter = -1;

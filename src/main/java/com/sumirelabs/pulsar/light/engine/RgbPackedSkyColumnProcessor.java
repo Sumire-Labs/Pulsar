@@ -6,6 +6,7 @@
 package com.sumirelabs.pulsar.light.engine;
 
 import java.util.Arrays;
+import java.util.BitSet;
 
 import com.sumirelabs.pulsar.api.RgbStateProperties;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
@@ -21,6 +22,8 @@ final class RgbPackedSkyColumnProcessor {
     private final RgbPackedSkyChannelEngine engine;
     private final boolean[] checked;
     private final SWMRNibbleArray[][] removed;
+    /** Cache indices of the sections to unset at the end of a task. */
+    private final BitSet unneeded = new BitSet();
     private static final int[] NO_DIRECT_SKY = {Integer.MAX_VALUE, 0};
     private static final net.minecraft.block.state.IBlockState AIR = net.minecraft.init.Blocks.AIR.getDefaultState();
     private static final int AIR_INFO = LightInfo.of(AIR);
@@ -44,6 +47,7 @@ final class RgbPackedSkyColumnProcessor {
     void clear() {
         for (var plane : removed)
             Arrays.fill(plane, null);
+        unneeded.clear();
         clearProfiles();
     }
     void resetChecks() {
@@ -68,9 +72,9 @@ final class RgbPackedSkyColumnProcessor {
         int highest = engine.minSection - 1;
         boolean[] empty = engine.getEmptinessMap(cx, cz);
         for (int sy = engine.maxSection; sy >= engine.minSection; sy--) {
-            if (empty != null
-                ? !empty[sy - engine.minSection]
-                : engine.getChunkSection(cx, sy, cz) != null && !engine.getChunkSection(cx, sy, cz).isEmpty()) {
+            // New blocks count even if the task for them comes later.
+            var section = engine.getChunkSection(cx, sy, cz);
+            if (empty != null && !empty[sy - engine.minSection] || section != null && !section.isEmpty()) {
                 highest = sy;
                 break;
             }
@@ -106,13 +110,61 @@ final class RgbPackedSkyColumnProcessor {
         }
     }
     void setNull(int cx, int cy, int cz) {
-        int idx = index(cx, cy, cz);
+        unneeded.set(index(cx, cy, cz));
+    }
+    /** Unsets the sections without blocks around them once the light has spread, as the scalar sky engine does. */
+    void unsetUnneeded() {
+        for (int idx = unneeded.length(); (idx = unneeded.previousSetBit(idx - 1)) >= 0;)
+            if (engine.rgb.present(idx) && isExtruded(idx))
+                for (int c = 0; c < 3; c++)
+                    if (engine.rgb.plane(c, idx) != null)
+                        engine.rgb.plane(c, idx).setNull();
+        unneeded.clear();
+    }
+    /** Whether a section would show the same light in every color without its own. */
+    private boolean isExtruded(int idx) {
         engine.rgb.discardPacked(idx);
-        for (int c = 0; c < 3; c++)
-            if (engine.rgb.plane(c, idx) != null)
-                engine.rgb.plane(c, idx).setNull();
+        for (int c = 0; c < 3; c++) {
+            SWMRNibbleArray nib = engine.rgb.plane(c, idx), above = null;
+            if (nib == null || nib.isNullNibbleUpdating())
+                continue;
+            for (int next = idx + 25; above == null && next < engine.nibbleCache.length; next += 25) {
+                SWMRNibbleArray plane = engine.rgb.plane(c, next);
+                if (plane != null && !plane.isNullNibbleUpdating()) {
+                    engine.rgb.discardPacked(next);
+                    above = plane;
+                }
+            }
+            if (!nib.isExtrudedFrom(above))
+                return false;
+        }
+        return true;
+    }
+    /**
+     * Gives the sections around new blocks light of their own while it still is that of the section above. The blocks
+     * can be in a chunk whose own task comes later, but light that spreads now already meets them.
+     */
+    private void initAroundNewBlocks() {
+        for (int cz = -engine.chunkOffsetZ; cz < 5 - engine.chunkOffsetZ; cz++)
+            for (int cx = -engine.chunkOffsetX; cx < 5 - engine.chunkOffsetX; cx++) {
+                boolean[] empty = engine.getEmptinessMap(cx, cz);
+                if (empty == null)
+                    continue;
+                for (int sy = engine.minSection; sy <= engine.maxSection; sy++) {
+                    var section = empty[sy - engine.minSection] ? engine.getChunkSection(cx, sy, cz) : null;
+                    if (section != null && !section.isEmpty())
+                        initAround(cx, sy, cz);
+                }
+            }
+    }
+    private void initAround(int cx, int sy, int cz) {
+        for (int z = Math.max(cz - 1, 1 - engine.chunkOffsetZ); z <= Math.min(cz + 1, 3 - engine.chunkOffsetZ); z++)
+            for (int x = Math.max(cx - 1, 1 - engine.chunkOffsetX); x <= Math.min(cx + 1, 3 - engine.chunkOffsetX); x++)
+                for (int y = sy + 1; y >= sy - 1; y--)
+                    init(x, y, z, true, false);
     }
     void rewrite() {
+        initAroundNewBlocks();
         for (int idx = 0; idx < engine.nibbleCache.length; idx++) {
             if (engine.nibbleCache[idx] == null || engine.rgb.present(idx))
                 continue;
@@ -275,16 +327,21 @@ final class RgbPackedSkyColumnProcessor {
     }
     /**
      * Removes the column's old light below a change. Old direct values can have any color
-     * now, so they are not recognizable by value; remove every lit cell down to the first
-     * dark one. The walk must not stop at a block that stops direct sky: block states are
-     * read live, so that block can be a replacement whose own notification is still queued,
-     * with the old direct light stored in and below it. The direct pass and the decrease
-     * seeds restore whatever is still lit.
+     * now, so they are not recognizable by value; remove every lit cell. The walk must not
+     * stop at a block that stops direct sky: block states are read live, so that block can be
+     * a replacement whose own notification is still queued, with the old direct light stored
+     * in and below it. The direct pass and the decrease seeds restore whatever is still lit.
+     *
+     * For the same reason, a neighbour chunk's task can already have darkened a part of the
+     * column. Old light may be left below that part, so the walk goes on past dark cells and
+     * removes light that comes from nowhere.
      */
     private void decreaseColumn(int x, int top, int bottom, int z, IntSet positions) {
         // Everything above the highest change is unchanged, so without direct sky there now,
-        // the column had none before either. Scattered light is left to checkBlock.
-        if (directAt(x, top + 1, z) == 0)
+        // the column had none before either, unless what stops it is new as well and its own
+        // task comes later. Scattered light is left to checkBlock.
+        boolean hadSky = directAt(x, top + 1, z) != 0 || isStopNew(x, z);
+        if (!hadSky)
             return;
         long directions = PulsarEngine.AxisDirection.POSITIVE_Y.everythingButThisDirection;
         for (int y = top; y >= engine.minLightSection << 4; y--) {
@@ -295,23 +352,37 @@ final class RgbPackedSkyColumnProcessor {
                 continue;
             }
             boolean changed = positions.contains(y << 8 | (z & 15) << 4 | x & 15);
-            int current = engine.getLightLevel(x, y, z);
-            if (current == 0)
-                break;
+            int current = engine.getLightLevel(x, y, z), direct = directAt(x, y, z);
             // Stored light covers the old direct value. Channels no brighter than the new direct
             // value need no decrease; direct() raises them.
-            int stale = changed ? current : current & PackedRgbLight.maskWhereGreater(current, directAt(x, y, z));
+            int stale = changed ? current : current & PackedRgbLight.maskWhereGreater(current, direct);
             if (stale == 0) {
+                // Nothing old is left below full white sky, nor below a block that stops all light.
+                if (y < bottom && direct == PackedRgbLight.ALL_CHANNELS
+                    || current == 0 && !changed && stopsLight(x, y, z))
+                    break;
                 // Below every change the old and new columns pass the same blocks, so old
                 // direct sky stays at or below the new value from here down.
-                if (y < bottom)
-                    break;
+                hadSky &= current != 0 && y >= bottom;
                 continue;
             }
+            // Without old direct sky, only what no neighbour gives is left over.
+            if (!hadSky && !changed)
+                stale &= PackedRgbLight.maskWhereGreater(current, engine.neighbourLight(x, y, z, direct, current));
             // A changed cell can also have lit cells above it, as checkBlock would have decreased.
-            engine.appendToDecreaseQueue(engine.entry(x, y, z, stale,
-                changed ? PulsarEngine.ALL_DIRECTIONS_BITSET : directions, 0));
+            if (stale != 0)
+                engine.appendToDecreaseQueue(engine.entry(x, y, z, stale,
+                    changed || !hadSky ? PulsarEngine.ALL_DIRECTIONS_BITSET : directions, 0));
         }
+    }
+    /** Whether the block that keeps direct sky out of a column still has the light from before it was there. */
+    private boolean isStopNew(int x, int z) {
+        int[] profile = columnProfile(x, z);
+        int y = profile[profile.length - 2], light = engine.getLightLevel(x, y, z);
+        return light != 0 && PackedRgbLight.anyComponentGreater(light, engine.neighbourLight(x, y, z, 0, light));
+    }
+    private boolean stopsLight(int x, int y, int z) {
+        return LightInfo.opacity(engine.lightInfoAt(engine.getBlockState(x, y, z), x, y, z)) >= 15;
     }
     private void applyDelayed() {
         for (int i = 0; i < engine.increaseQueueInitialLength; i++) {

@@ -158,8 +158,8 @@ abstract class PackedRgbChannelEngine extends PulsarEngine {
         return LightInfo.faceBits(lightInfoAt(getBlockState(x, y, z), x, y, z));
     }
     protected void beforePropagation(int x, int y, int z) {}
-    /** Light a cell emits on its own, re-seeded when a decrease clears it. */
-    protected int decreaseSource(IBlockState state, boolean air, int x, int y, int z) {
+    /** Light a cell with this level emits on its own, re-seeded when a decrease clears it. */
+    protected int decreaseSource(IBlockState state, boolean air, int level, int x, int y, int z) {
         return air ? 0 : emission(state, x, y, z);
     }
     @Override
@@ -251,7 +251,9 @@ abstract class PackedRgbChannelEngine extends PulsarEngine {
                 int kept = current & keptMask;
                 if (kept != current)
                     rgb.writeChanged(idx, local, kept);
-                int source = keptMask == PackedRgbLight.ALL_CHANNELS ? 0 : decreaseSource(state, air, nx, ny, nz);
+                int source = keptMask == PackedRgbLight.ALL_CHANNELS
+                    ? 0
+                    : decreaseSource(state, air, current, nx, ny, nz);
                 // A write carries the cell's own light only. A later visit of this pass may still clear a kept
                 // channel, and a write of it would bring that stale light back.
                 if (PackedRgbLight.anyComponentGreater(source, kept))

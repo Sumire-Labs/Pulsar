@@ -7,6 +7,7 @@ package com.sumirelabs.pulsar.light.engine;
 import java.util.*;
 import java.util.function.LongPredicate;
 
+import com.sumirelabs.pulsar.api.BlockLightFilters;
 import com.sumirelabs.pulsar.api.ExtendedWorld;
 import com.sumirelabs.pulsar.light.ChunkTasks;
 import com.sumirelabs.pulsar.rgb.*;
@@ -15,6 +16,9 @@ import com.sumirelabs.pulsar.util.WorldHeightContext;
 
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
+
+import it.unimi.dsi.fastutil.ints.IntSet;
 
 /** Packed RGB sky lane with a filter-free white shortcut and selectable gameplay light.
  * All components execute under one scheduler reservation; snapshots publish only after all finish.
@@ -50,13 +54,55 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
         if (chunk == null)
             // A client holds no light for an absent chunk; its own task colors the region when it arrives.
             return !world.isRemote;
+        // The light keeps the colors of a removed filter until the task for that change.
+        RgbStorage storage = ((RgbChunk) chunk).pulsar$getRgbSkyStorage();
+        if (storage != null && storage.filter != RgbStorage.NO_FILTER)
+            return true;
         for (var section : chunk.getBlockStorageArray())
-            if (section != null) {
-                Object data = section.getData();
-                if (!(data instanceof RgbFilterPalette palette) || palette.pulsar$mayFilterSky())
-                    return true;
-            }
+            if (section != null && mayHaveFilters(section))
+                return true;
         return false;
+    }
+    private static boolean mayHaveFilters(ExtendedBlockStorage section) {
+        Object data = section.getData();
+        return !(data instanceof RgbFilterPalette palette) || palette.pulsar$mayFilterSky();
+    }
+    private boolean isFilter(Chunk chunk, int position) {
+        var sections = chunk.getBlockStorageArray();
+        int slot = heightContext.getStorageIndex(position >> 12);
+        return slot >= 0 && slot < sections.length && sections[slot] != null && BlockLightFilters
+            .mayFilterSky(sections[slot].get(position & 15, position >> 8 & 15, position >> 4 & 15));
+    }
+    /** Finds one filter of a chunk. Only changes can add the first or remove the known one. */
+    private int findFilter(Chunk chunk, ChunkTasks task) {
+        RgbStorage storage = ((RgbChunk) chunk).pulsar$getRgbSkyStorage();
+        if (storage != null && task != null && task.initialLightChunk == null && task.loadInitChunk == null) {
+            IntSet changes = task.changedPositions;
+            boolean known = storage.filter != RgbStorage.NO_FILTER;
+            if (changes == null || known && !changes.contains(storage.filter))
+                return storage.filter;
+            for (var it = changes.iterator(); it.hasNext();) {
+                int position = it.nextInt();
+                if (isFilter(chunk, position))
+                    return position;
+            }
+            if (!known)
+                return RgbStorage.NO_FILTER;
+        }
+        var sections = chunk.getBlockStorageArray();
+        for (int sy = heightContext.getMinSection(); sy <= heightContext.getMaxSection(); sy++) {
+            int slot = heightContext.getStorageIndex(sy);
+            if (slot >= 0 && slot < sections.length && sections[slot] != null && mayHaveFilters(sections[slot]))
+                for (int position = sy << 12; position < (sy + 1) << 12; position++)
+                    if (isFilter(chunk, position))
+                        return position;
+        }
+        return RgbStorage.NO_FILTER;
+    }
+    private static void setFilter(Chunk chunk, int filter) {
+        RgbStorage storage = ((RgbChunk) chunk).pulsar$getRgbSkyStorage();
+        if (storage != null)
+            storage.filter = filter;
     }
     public void processColors(ChunkTasks task) {
         touched.clear();
@@ -89,6 +135,9 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
         ensureChannels();
         try {
             final PulsarEngine engine = colors;
+            Chunk chunk = ((ExtendedWorld) world).pulsar$getAnyChunkImmediately(x, z);
+            // Looked for first: a filter that is removed meanwhile counts until the task for that change.
+            int filter = chunk == null ? RgbStorage.NO_FILTER : findFilter(chunk, task);
             if (task.loadInitChunk != null && task.initialLightChunk == null) {
                 if (world.isRemote)
                     // A received chunk carries scalar light only. Derive its colors from its blocks, then
@@ -110,6 +159,8 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
                 engine.checkChunkEdges(x, z, task.queuedEdgeChecksSky);
                 check(engine);
             }
+            if (chunk != null)
+                setFilter(chunk, filter);
         } catch (Throwable error) {
             touched.clear();
             throw error;
@@ -133,9 +184,13 @@ public final class RgbSkyEngine extends ScalarSkyEngine {
         publicationCurrent = current;
         white = false;
         ensureChannels();
+        Map<Chunk, Integer> filters = new IdentityHashMap<>();
+        for (Chunk chunk : targets.values())
+            filters.put(chunk, findFilter(chunk, null));
         try {
             colors.relightChunks(targets, available, current);
             check(colors);
+            filters.forEach(RgbSkyEngine::setFilter);
         } catch (Throwable error) {
             touched.clear();
             throw error;
