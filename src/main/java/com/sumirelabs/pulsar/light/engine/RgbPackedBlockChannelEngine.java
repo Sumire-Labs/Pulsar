@@ -29,7 +29,7 @@ final class RgbPackedBlockChannelEngine extends PackedRgbChannelEngine {
         checkBlock(x, y, z, false);
     }
     /**
-     * @param changedBlock the block at this position changed. Only then may a brighter-or-equal result skip
+     * @param changedBlock the block at this position changed. Only then may a brighter result skip
      *        the decrease; other rechecks keep it, since they may be repairing inconsistent light.
      */
     private void checkBlock(int x, int y, int z, boolean changedBlock) {
@@ -39,10 +39,13 @@ final class RgbPackedBlockChannelEngine extends PackedRgbChannelEngine {
         setLightLevel(x, y, z, source);
         if (source != 0)
             appendToIncreaseQueue(entry(x, y, z, source, ALL_DIRECTIONS_BITSET, sided(info) | FLAG_WRITE_LEVEL));
-        if (changedBlock && !PackedRgbLight.anyComponentGreater(previous, source)
+        if (changedBlock
+            && !PackedRgbLight.anyComponentGreater(previous, PackedRgbLight.packedSubRGB(source, MIN_ABSORPTION))
             && (info & BLOCKS_OUTGOING_LIGHT) == 0) {
-            // No channel can get darker: light that passed through this cell left it at most the old value,
-            // and the cell now sends out at least that on every face. Only light flowing into it is new.
+            // No channel can get darker: light that passed through this cell left it below the source, and
+            // the cell now sends out that on every face. Only light flowing into it is new.
+            // A channel that already has its own level was lit by the task of a neighbour chunk. That task
+            // stopped at the edge of its area, so the light has to spread from here once more.
             reseedInto(x, y, z, source);
             return;
         }

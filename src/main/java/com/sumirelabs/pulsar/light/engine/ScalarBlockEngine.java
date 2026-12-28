@@ -107,7 +107,7 @@ public class ScalarBlockEngine extends PulsarEngine {
     }
 
     /**
-     * @param changedBlock the block at this position changed. Only then may a brighter-or-equal result skip
+     * @param changedBlock the block at this position changed. Only then may a brighter result skip
      *        the decrease; other rechecks keep it, since they may be repairing inconsistent light.
      */
     private void checkBlock(final int worldX, final int worldY, final int worldZ, final boolean changedBlock) {
@@ -130,9 +130,11 @@ public class ScalarBlockEngine extends PulsarEngine {
                 | sidedFlag(info));
         }
 
-        if (changedBlock && emission >= currentLevel && (info & BLOCKS_OUTGOING_LIGHT) == 0) {
-            // Nothing can get darker: light that passed through this cell left it at most currentLevel, and
-            // the cell now sends out at least that on every face. Only light flowing into the cell is new.
+        if (changedBlock && (emission > currentLevel || currentLevel == 0) && (info & BLOCKS_OUTGOING_LIGHT) == 0) {
+            // Nothing can get darker: light that passed through this cell left it below the emission, and
+            // the cell now sends out that on every face. Only light flowing into the cell is new.
+            // A cell that already has its own level was lit by the task of a neighbour chunk. That task
+            // stopped at the edge of its area, so the light has to spread from here once more.
             this.reseedInto(worldX, worldY, worldZ, emission, encodeOffset);
             return;
         }
