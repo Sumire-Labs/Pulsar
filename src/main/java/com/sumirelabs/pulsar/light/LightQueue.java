@@ -5,6 +5,7 @@
 package com.sumirelabs.pulsar.light;
 
 import java.util.ArrayDeque;
+import java.util.BitSet;
 import java.util.concurrent.Future;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -251,10 +252,22 @@ public final class LightQueue {
         this.indexMaintenance(tasks);
     }
 
+    synchronized void queuePacketSkyLight(final int cx, final int cz, final Chunk chunk,
+        final Boolean[] emptySections, final BitSet layers) {
+        final ChunkTasks tasks = this.prepareLoadInit(cx, cz, chunk, emptySections);
+        if (tasks.packetSkyLayers == null)
+            tasks.packetSkyLayers = layers;
+        else if (layers != null)
+            tasks.packetSkyLayers.or(layers);
+        this.addAllEdgeSections(tasks, true);
+    }
+
     private ChunkTasks prepareLoadInit(final int cx, final int cz, final Chunk chunk, final Boolean[] emptySections) {
         final ChunkTasks tasks = this.getOrCreate(CoordinateUtils.getChunkKey(cx, cz));
-        if (tasks.loadInitChunk != chunk)
+        if (tasks.loadInitChunk != chunk) {
             tasks.packetBlockLight = null;
+            tasks.packetSkyLayers = null;
+        }
         tasks.loadInitChunk = chunk;
         tasks.loadInitEmptySections = emptySections;
         return tasks;

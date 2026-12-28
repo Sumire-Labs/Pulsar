@@ -142,8 +142,10 @@ public final class PacketLightProbe {
         verifySkyOnlySection();
         verifyLateNeighbour();
         BlockEventProbe.verify();
-        if (!Boolean.getBoolean("issue24.sponge") && !Boolean.getBoolean("pulsar.overwrittenChunkUpdate"))
+        if (!Boolean.getBoolean("issue24.sponge") && !Boolean.getBoolean("pulsar.overwrittenChunkUpdate")) {
             verifyCanonicalInitialSync();
+            SkyPacketProbe.verify();
+        }
         System.out.println("PACKET_SCALAR_SEAMS_PASS cases=2");
         if (Boolean.getBoolean("pulsar.overwrittenChunkUpdate"))
             verifyOverwrittenChunkUpdate();
@@ -553,7 +555,7 @@ public final class PacketLightProbe {
             throw new AssertionError("Block light at " + pos + ": " + actual + " != " + expected);
     }
 
-    private static void receive(Chunk target, SPacketChunkData packet) {
+    static void receive(Chunk target, SPacketChunkData packet) {
         target.read(packet.getReadBuffer(), packet.getExtractedSize(), packet.isFullChunk());
     }
 

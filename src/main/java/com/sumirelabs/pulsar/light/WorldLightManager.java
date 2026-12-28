@@ -5,6 +5,7 @@
 package com.sumirelabs.pulsar.light;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -391,8 +392,15 @@ public final class WorldLightManager {
     }
 
     public void queueClientSectionPacket(final Chunk chunk, final Boolean[] emptySections,
-        final Int2IntOpenHashMap blockLightChanges) {
-        this.queueChunkLoadInit(this.skyQueue, chunk.x, chunk.z, chunk, emptySections, true);
+        final Int2IntOpenHashMap blockLightChanges, final BitSet skyLayers) {
+        final boolean[] knownEmpty = ((PulsarChunk) chunk).pulsar$getSkyEmptinessMap();
+        if (skyLayers != null && knownEmpty != null) {
+            // A neighbour can have its turn first. It must not take new sections for empty and drop their light.
+            for (int i = 0; i < knownEmpty.length; ++i)
+                knownEmpty[i] &= emptySections[i];
+        }
+        if (this.skyQueue != null)
+            this.skyQueue.queuePacketSkyLight(chunk.x, chunk.z, chunk, emptySections, skyLayers);
         if (this.blockQueue != null)
             this.blockQueue.queuePacketBlockLight(chunk.x, chunk.z, chunk, emptySections, blockLightChanges);
     }
@@ -1002,8 +1010,12 @@ public final class WorldLightManager {
         boolean edgeOverflowed = false;
         try {
             if (task.loadInitChunk != null && task.initialLightChunk == null) {
-                // Persisted-light chunk: nibble/emptiness-map init only, no BFS.
-                skyEngine.loadInChunk(task.loadInitChunk, task.loadInitEmptySections);
+                if (task.packetSkyLayers != null && skyEngine instanceof ScalarSkyEngine scalar) {
+                    scalar.reconcilePacketSkyLight(task.loadInitChunk, task.packetSkyLayers);
+                } else {
+                    // Persisted-light chunk: nibble/emptiness-map init only, no BFS.
+                    skyEngine.loadInChunk(task.loadInitChunk, task.loadInitEmptySections);
+                }
                 valueOverflowed |= skyEngine.wasQueueOverflowed();
             }
 

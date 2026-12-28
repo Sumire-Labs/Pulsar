@@ -4,6 +4,8 @@
 
 package com.sumirelabs.pulsar.light;
 
+import java.util.BitSet;
+
 import com.google.common.util.concurrent.SettableFuture;
 
 import net.minecraft.world.chunk.Chunk;
@@ -47,6 +49,8 @@ public final class ChunkTasks {
     public Boolean[] loadInitEmptySections;
     /** Old and incoming block-light levels packed into one byte per changed packet face cell. */
     public Int2IntOpenHashMap packetBlockLight;
+    /** Heights above the world's bottom of the cell layers where sections from packets and others meet. */
+    public BitSet packetSkyLayers;
     public IntOpenHashSet queuedEdgeChecksSky;
     public IntOpenHashSet queuedEdgeChecksBlock;
     /**

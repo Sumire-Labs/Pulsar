@@ -13,6 +13,7 @@ import net.minecraft.init.Blocks;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 
 import it.unimi.dsi.fastutil.ints.IntIterator;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntSet;
 
 /**
@@ -31,6 +32,7 @@ final class SkyLightColumnProcessor {
     private final BitSet unneededSections = new BitSet();
     private final int[] columnMaxY = new int[COLUMN_COUNT];
     private final long[] changedColumnMask = new long[COLUMN_MASK_WORDS];
+    private final IntOpenHashSet wrongCells = new IntOpenHashSet();
 
     SkyLightColumnProcessor(final ScalarSkyEngine engine) {
         this.engine = engine;
@@ -348,6 +350,62 @@ final class SkyLightColumnProcessor {
                 (chunkZ << 4) | ((packed >> 4) & 15));
         }
         engine.performLightDecrease();
+    }
+
+    /**
+     * Treats the cells in some layers of a chunk like changed blocks where their light is wrong. Goes from the top
+     * down, since the sky above decides what is right below.
+     */
+    void checkLayers(final int chunkX, final int chunkZ, final BitSet layers) {
+        final ScalarSkyEngine engine = this.engine;
+        this.rewriteNibbleCache();
+        for (int layer = layers.length(); (layer = layers.previousSetBit(layer - 1)) >= 0;) {
+            final int worldY = engine.heightContext.getMinBlockY() + layer;
+            if (engine.getNibbleFromCache(chunkX, worldY >> 4, chunkZ) == null)
+                continue;
+            this.wrongCells.clear();
+            for (int column = 0; column < COLUMN_COUNT; ++column) {
+                final int worldX = chunkX << 4 | (column & 15);
+                final int worldZ = chunkZ << 4 | (column >> 4);
+                if (this.isLightRight(worldX, worldY, worldZ))
+                    continue;
+                this.wrongCells.add(column | worldY << 8);
+                // Direct sky that is gone takes back its light in all directions but up. Here the cell above may have
+                // some, if a neighbour chunk was lit again before this one.
+                if (engine.getLightLevel(worldX, worldY, worldZ) == 15) {
+                    engine.appendToDecreaseQueue(
+                        PulsarEngine.encodeCoords(worldX, worldZ, worldY, engine.coordinateOffset)
+                            | engine.encodeQueueLevel(15)
+                            | (1L << PulsarEngine.AxisDirection.POSITIVE_Y.ordinal() << PulsarEngine.DIRECTION_SHIFT));
+                }
+            }
+            if (!this.wrongCells.isEmpty())
+                this.processBlockPositionChanges(chunkX, chunkZ, this.wrongCells);
+        }
+    }
+
+    /** Whether a cell has the light that comes straight down to it or, where none does, from beside it. */
+    private boolean isLightRight(final int worldX, final int worldY, final int worldZ) {
+        final ScalarSkyEngine engine = this.engine;
+        final int level = engine.getLightLevel(worldX, worldY, worldZ);
+        if (this.getLightLevelExtruded(worldX, worldY + 1, worldZ) == 15 && LightInfo.canExtrudeDirectSky(15,
+            engine.lightInfoAt(engine.getBlockState(worldX, worldY + 1, worldZ), worldX, worldY + 1, worldZ),
+            engine.lightInfoAt(engine.getBlockState(worldX, worldY, worldZ), worldX, worldY, worldZ))) {
+            return level == 15;
+        }
+        if (level == 15)
+            return false;
+        final int expected = engine.calculateLightValue(worldX, worldY, worldZ, level);
+        // The rest may come from a chunk that this client does not have.
+        return expected == level || expected < level && this.isBesideMissingChunk(worldX, worldZ);
+    }
+
+    private boolean isBesideMissingChunk(final int worldX, final int worldZ) {
+        for (final PulsarEngine.AxisDirection direction : PulsarEngine.ONLY_HORIZONTAL_DIRECTIONS) {
+            if (this.engine.getChunkInCache((worldX + direction.x) >> 4, (worldZ + direction.z) >> 4) == null)
+                return true;
+        }
+        return false;
     }
 
     void propagateBlockChange(final int blockX, final int blockY, final int blockZ) {

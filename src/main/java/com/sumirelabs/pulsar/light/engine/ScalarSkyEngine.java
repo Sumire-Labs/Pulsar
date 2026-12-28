@@ -4,6 +4,8 @@
 
 package com.sumirelabs.pulsar.light.engine;
 
+import java.util.BitSet;
+
 import com.sumirelabs.pulsar.light.PulsarChunk;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
@@ -129,6 +131,25 @@ public class ScalarSkyEngine extends PulsarEngine {
     @Override
     protected void propagateBlockChanges(final Chunk atChunk, final int blockX, final int blockY, final int blockZ) {
         this.columnProcessor.propagateBlockChange(blockX, blockY, blockZ);
+    }
+
+    /**
+     * Loads a chunk of which a packet has replaced some sections, and carries their light on into the others. A cell
+     * whose light is now wrong is either where the two meet or was lit by one that is, so checking the layers there
+     * finds all of them.
+     */
+    public final void reconcilePacketSkyLight(final Chunk chunk, final BitSet layers) {
+        try {
+            this.setupCaches((chunk.x << 4) + 7, 128, (chunk.z << 4) + 7, true, true);
+            if (this.getChunkInCache(chunk.x, chunk.z) != chunk)
+                return;
+            // Single blocks can have changed since the packet.
+            this.initializeLoadedSections(chunk, getEmptySectionsForChunk(chunk));
+            this.columnProcessor.checkLayers(chunk.x, chunk.z, layers);
+            this.updateVisible();
+        } finally {
+            this.destroyCaches();
+        }
     }
 
     @Override
