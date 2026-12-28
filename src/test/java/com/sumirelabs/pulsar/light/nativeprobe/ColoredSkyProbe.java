@@ -70,6 +70,8 @@ public final class ColoredSkyProbe {
         public void pulsar$flushLightUpdates() {}
 
     }
+    /** Whether there is only the light without color, as in SCALAR mode. */
+    private static boolean scalar;
     private final Random random;
     private final ColoredWorld world = world(), fresh = world();
     private final RgbSkyEngine engine = new RgbSkyEngine(world, HEIGHT);
@@ -112,7 +114,10 @@ public final class ColoredSkyProbe {
         for (String name : System.getProperty("pulsar.coloredSky.worlds").split(",")) {
             // <mode>/openRoof or <mode>/<whether the glass stays>/<first seed>[-<last seed>]
             String[] parts = name.split("[/-]");
-            PacketLightProbe.setField(null, RgbSettings.class, "gameplay", RgbSettings.GameplayLight.valueOf(parts[0]));
+            scalar = parts[0].equals("SCALAR");
+            if (!scalar)
+                PacketLightProbe.setField(null, RgbSettings.class, "gameplay",
+                    RgbSettings.GameplayLight.valueOf(parts[0]));
             if (parts[1].equals("openRoof")) {
                 failures += report(name, new ColoredSkyProbe(0, true).openRoof());
                 continue;
@@ -268,22 +273,26 @@ public final class ColoredSkyProbe {
     private void light(long key, IntSet positions) {
         ChunkTasks task = new ChunkTasks(key);
         task.changedPositions = positions;
-        engine.processColors(task);
-        if (engine.requiresScalarLighting())
+        if (!scalar)
+            engine.processColors(task);
+        if (scalar || engine.requiresScalarLighting())
             engine.blocksChangedInChunk(CoordinateUtils.getChunkX(key), CoordinateUtils.getChunkZ(key), positions,
                 null);
         if (engine.wasQueueOverflowed())
             throw new AssertionError("Too much light at once");
-        engine.publishColors();
+        if (!scalar)
+            engine.publishColors();
     }
 
     private static void lightAll(ColoredWorld world) {
         Map<Long, Chunk> chunks = new LinkedHashMap<>(world.chunks);
         var engine = new RgbSkyEngine(world, HEIGHT);
-        engine.relightColors(chunks, chunks, key -> true);
-        if (engine.requiresScalarLighting())
+        if (!scalar)
+            engine.relightColors(chunks, chunks, key -> true);
+        if (scalar || engine.requiresScalarLighting())
             new ScalarSkyEngine(world, HEIGHT).relightChunks(chunks, chunks, key -> true);
-        engine.publishColors();
+        if (!scalar)
+            engine.publishColors();
     }
 
     /** Describes the cells with other light than in a new world with the same blocks, or null if there are none. */
@@ -309,8 +318,8 @@ public final class ColoredSkyProbe {
 
     /** The sky light without color, then red, green and blue. */
     private static int level(Chunk chunk, int x, int y, int z) {
-        return ChunkLightHelper.getSkyLight(HEIGHT, ((PulsarChunk) chunk).pulsar$getSkyNibbles(), x, y, z) << 12
-            | ((RgbChunk) chunk).pulsar$getRgbSkySnapshot().get(x, y, z);
+        int level = ChunkLightHelper.getSkyLight(HEIGHT, ((PulsarChunk) chunk).pulsar$getSkyNibbles(), x, y, z);
+        return scalar ? level : level << 12 | ((RgbChunk) chunk).pulsar$getRgbSkySnapshot().get(x, y, z);
     }
 
     /**

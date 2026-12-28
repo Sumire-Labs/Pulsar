@@ -22,7 +22,8 @@ class ColoredSkyTest {
 
     /** Worlds that went wrong before, each for another reason. */
     private static final String WORLDS = "RGB_MAX/openRoof,RGB_MAX/true/0,RGB_MAX/true/203,RGB_MAX/true/1174,"
-        + "RGB_MAX/true/1402,RGB_MAX/false/93,VANILLA/true/12";
+        + "RGB_MAX/true/1402,RGB_MAX/false/93,RGB_MAX/false/669,VANILLA/true/4,VANILLA/true/12,"
+        + "SCALAR/false/283,SCALAR/false/490,SCALAR/false/809";
     @TempDir Path directory;
 
     @Test

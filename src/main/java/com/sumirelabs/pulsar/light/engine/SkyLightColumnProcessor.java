@@ -77,6 +77,20 @@ final class SkyLightColumnProcessor {
             return;
         }
 
+        if (extrude) {
+            // The section gets light of its own, but still what it has shown until now: anything else would also
+            // have to spread to the cells around it.
+            final SWMRNibbleArray above = this.sectionAbove(
+                chunkX + 5 * chunkZ + (5 * 5) * chunkY + engine.chunkSectionIndexOffset);
+            nibble.setNonNull();
+            if (above == null) {
+                nibble.setFull();
+            } else {
+                nibble.extrudeLower(above);
+            }
+            return;
+        }
+
         final boolean[] emptinessMap = engine.getEmptinessMap(chunkX, chunkZ);
         int lowestNonEmpty = engine.minSection - 1;
         for (int sectionY = engine.maxSection; sectionY >= engine.minSection; --sectionY) {
@@ -94,20 +108,9 @@ final class SkyLightColumnProcessor {
             break;
         }
 
+        nibble.setNonNull();
         if (chunkY > lowestNonEmpty) {
-            nibble.setNonNull();
             nibble.setFull();
-        } else if (extrude) {
-            for (int currentY = chunkY + 1; currentY <= engine.maxLightSection; ++currentY) {
-                final SWMRNibbleArray above = engine.getNibbleFromCache(chunkX, currentY, chunkZ);
-                if (above != null && !above.isNullNibbleUpdating()) {
-                    nibble.setNonNull();
-                    nibble.extrudeLower(above);
-                    break;
-                }
-            }
-        } else {
-            nibble.setNonNull();
         }
     }
 
@@ -128,12 +131,7 @@ final class SkyLightColumnProcessor {
             final SWMRNibbleArray nibble = cache[index];
             if (nibble == null || nibble.isNullNibbleUpdating())
                 continue;
-            SWMRNibbleArray above = null;
-            for (int next = index + 5 * 5; above == null && next < cache.length; next += 5 * 5) {
-                if (cache[next] != null && !cache[next].isNullNibbleUpdating())
-                    above = cache[next];
-            }
-            if (nibble.isExtrudedFrom(above)) {
+            if (nibble.isExtrudedFrom(this.sectionAbove(index))) {
                 nibble.setNull();
                 this.engine.publishCacheNibble(index, nibble, false);
             }
@@ -141,7 +139,48 @@ final class SkyLightColumnProcessor {
         this.unneededSections.clear();
     }
 
+    /** The section whose bottom layer shows in the unset ones below it, or null where that is the open sky. */
+    private SWMRNibbleArray sectionAbove(final int cacheIndex) {
+        final SWMRNibbleArray[] cache = this.engine.nibbleCache;
+        for (int index = cacheIndex + 5 * 5; index < cache.length; index += 5 * 5) {
+            if (cache[index] != null && !cache[index].isNullNibbleUpdating())
+                return cache[index];
+        }
+        return null;
+    }
+
+    /**
+     * Gives the sections around new blocks light of their own. The task for those blocks may come later, but the
+     * light that spreads now already meets them.
+     */
+    private void initAroundNewBlocks() {
+        final ScalarSkyEngine engine = this.engine;
+        final int minX = 1 - engine.chunkOffsetX, minZ = 1 - engine.chunkOffsetZ;
+        for (int chunkZ = minZ; chunkZ < minZ + 3; ++chunkZ) {
+            for (int chunkX = minX; chunkX < minX + 3; ++chunkX) {
+                final boolean[] emptinessMap = engine.getEmptinessMap(chunkX, chunkZ);
+                if (emptinessMap == null)
+                    continue;
+                for (int sectionY = engine.minSection; sectionY <= engine.maxSection; ++sectionY) {
+                    final ExtendedBlockStorage section = engine.getChunkSection(chunkX, sectionY, chunkZ);
+                    if (section != null && emptinessMap[sectionY - engine.minSection] && !section.isEmpty())
+                        this.initAround(chunkX, sectionY, chunkZ, minX, minZ);
+                }
+            }
+        }
+    }
+
+    private void initAround(final int chunkX, final int chunkY, final int chunkZ, final int minX, final int minZ) {
+        for (int z = Math.max(chunkZ - 1, minZ); z <= Math.min(chunkZ + 1, minZ + 2); ++z) {
+            for (int x = Math.max(chunkX - 1, minX); x <= Math.min(chunkX + 1, minX + 2); ++x) {
+                for (int y = chunkY - 1; y <= chunkY + 1; ++y)
+                    this.initNibble(x, y, z, true, false);
+            }
+        }
+    }
+
     void rewriteNibbleCache() {
+        this.initAroundNewBlocks();
         final SWMRNibbleArray[] cache = this.engine.nibbleCache;
         for (int index = 0; index < cache.length; ++index) {
             final SWMRNibbleArray nibble = cache[index];
@@ -304,6 +343,8 @@ final class SkyLightColumnProcessor {
             if (worldY < minBlockY || worldY > maxBlockY) {
                 continue;
             }
+            // Unset sections beside the change could not give their light back to it.
+            this.checkNullSection(chunkX, worldY >> 4, chunkZ, true);
             final int column = packed & 255;
             final int wordIndex = column >>> 6;
             final long columnBit = 1L << (column & 63);
@@ -413,6 +454,7 @@ final class SkyLightColumnProcessor {
         this.rewriteNibbleCache();
         Arrays.fill(this.nullPropagationChecks, false);
 
+        this.checkNullSection(blockX >> 4, blockY >> 4, blockZ >> 4, true);
         final int maximumPropagationY = this.tryPropagateSkylight(blockX, blockY, blockZ, true, true);
         final long propagateDirection = PulsarEngine.AxisDirection.POSITIVE_Y.everythingButThisDirection;
         this.seedFullColumnDecrease(
