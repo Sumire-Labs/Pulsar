@@ -671,10 +671,8 @@ public class ScalarBlockEngine extends PulsarEngine {
                         }
                         increaseQueue = this.resizeIncreaseQueue();
                     }
-                    destinationNibble.set(localIndex, emission);
-                    if (trackRenderPositions) {
-                        this.postLightUpdate(sectionIndex, offX & 15, offY & 15, offZ & 15);
-                    }
+                    // The increase writes this light. Written here already, the cell would be cleared again
+                    // on every later visit, and each visit would walk on past it once more.
                     increaseQueue[increaseQueueLength++] = encodeCoords(offX, offZ, offY, encodeOffset)
                         | this.encodeQueueLevel(emission)
                         | (((long) ALL_DIRECTIONS_BITSET) << DIRECTION_SHIFT)

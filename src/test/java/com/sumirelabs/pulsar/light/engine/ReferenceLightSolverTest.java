@@ -22,7 +22,7 @@ class ReferenceLightSolverTest {
     @Test
     void propagationAndIncrementalEditsMatchIndependentRelaxation() throws Exception {
         String output = run();
-        assertTrue(output.contains("REFERENCE_LIGHT_PASS comparisons=1472 cellsPerComparison=16384"), output);
+        assertTrue(output.contains("REFERENCE_LIGHT_PASS comparisons=1488 cellsPerComparison=16384"), output);
         output.lines().filter(s -> s.startsWith("REFERENCE_LIGHT_PASS")).forEach(System.out::println);
     }
 

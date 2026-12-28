@@ -188,6 +188,25 @@ public final class ReferenceLightProbe {
                         f.compare("tray");
                         comparisons += 2;
                     }
+                    // Weak lamps side by side around a strong one. Removing it must darken each of them once, not
+                    // once for every way through the others.
+                    if (!f.sky && (f.scalar || f.packed)) {
+                        int[][] lamps = new int[80][];
+                        for (int i = 0; i < lamps.length; i++)
+                            lamps[i] = new int[]{4 + i % 4, 3 + i / 4 % 5, 22 + i / 20};
+                        Kind[] lit = new Kind[lamps.length];
+                        Arrays.fill(lit, Kind.WEAK);
+                        f.change(lamps, lit);
+                        f.change(5, 5, 23, Kind.STRONG);
+                        f.compare("lamps setup");
+                        int steps = f.engine.lastBfsDecreaseTotal;
+                        f.change(5, 5, 23, Kind.WEAK);
+                        f.compare("lamps");
+                        steps = f.engine.lastBfsDecreaseTotal - steps;
+                        if (steps > 3 * SIZE)
+                            throw new AssertionError("kind=" + kind + " darkened the lamps in " + steps + " steps");
+                        comparisons += 2;
+                    }
                     // Edits inside lit air: sources brighter or dimmer than the light already there, and
                     // transparent or opaque blocks placed and broken next to it.
                     Random random = new Random(seed * 31L + kind);
