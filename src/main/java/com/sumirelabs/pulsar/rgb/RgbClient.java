@@ -385,7 +385,7 @@ public final class RgbClient {
                 for (int dy = 0; dy < 2; dy++) {
                     int yy = by + dy;
                     int dynamic = dynamicLit
-                        ? com.sumirelabs.pulsar.dynamic.DynamicLightClient.sample(dynamicView, mesh, xx, yy, zz)
+                        ? com.sumirelabs.pulsar.dynamic.DynamicLightClient.sample(dynamicView, xx, yy, zz)
                         : 0;
                     if (dynamic != 0) {
                         found = true;

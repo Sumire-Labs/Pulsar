@@ -71,6 +71,10 @@ public final class DynamicLightField {
     public boolean hasVisualData() {
         return visualLoss != null;
     }
+    /** Whether all channels lose the same on the way to each cell, as they do unless a colored filter is near. */
+    boolean sharesLoss() {
+        return visualLoss != null && visualLoss.length == cells.length;
+    }
     public int visualLoss(int cell, int lane) {
         return visualLoss == null
             ? BLOCKED

@@ -1,6 +1,8 @@
 package com.sumirelabs.pulsar.dynamic;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.World;
@@ -51,24 +53,24 @@ public final class DynamicLightClient {
     public static boolean lit(ReadView view) {
         return view.world != null && !view.fields.isEmpty();
     }
-    /**
-     * {@link #sample(int, int, int)} for a view read once for several cells, which saves a thread-local lookup
-     * per cell. The view must be {@link #lit}, and mesh must say whether it came from {@link #meshView()}.
-     */
-    public static int sample(ReadView view, boolean mesh, int x, int y, int z) {
-        return mesh ? sampleMesh(view, view.world, x, y, z) : sampleCell(view, x, y, z);
+    /** {@link #sample(int, int, int)} for a view read once for several cells. The view must be {@link #lit}. */
+    public static int sample(ReadView view, int x, int y, int z) {
+        return view.reach.contains(x, y, z) ? cells().sample(view, x, y, z) : 0;
     }
     /** {@link #brightness(int)} for a cell sampled from this view. */
     public static int brightness(ReadView view, int cell) {
         return DynamicLightField.brightness(cell, view.projected);
     }
-    /** One published generation of lights. Callers outside this class only pass it back. */
-    public record ReadView(World world, Map<Integer, DynamicLightField> fields, boolean rgb, boolean projected,
-        Map<Integer, DynamicLightRenderSource> sources, Map<Long, Nearby> nearby) {
+    /** One published generation of lights, with a number of its own. Callers outside this class only pass it back. */
+    public record ReadView(long id, World world, Map<Integer, DynamicLightField> fields, boolean rgb,
+        boolean projected, Map<Integer, DynamicLightRenderSource> sources, Reach reach, Map<Long, Nearby> nearby) {
+
+        private static final AtomicLong IDS = new AtomicLong();
 
         ReadView(World world, Map<Integer, DynamicLightField> fields, boolean rgb, boolean projected,
             Map<Integer, DynamicLightRenderSource> sources) {
-            this(world, fields, rgb, projected, sources, new java.util.concurrent.ConcurrentHashMap<>());
+            this(IDS.incrementAndGet(), world, fields, rgb, projected, sources, Reach.of(fields.values()),
+                new ConcurrentHashMap<>());
         }
 
         /**
@@ -84,6 +86,28 @@ public final class DynamicLightClient {
             Nearby found = nearby.computeIfAbsent(key, k -> Nearby.of(this, k, sx, sy, sz));
             LAST_NEARBY.set(found);
             return found;
+        }
+
+    }
+    /** Bounds of the blocks the lights of a view can reach. Most of what is drawn around a player lies outside. */
+    private record Reach(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+
+        static Reach of(Collection<DynamicLightField> fields) {
+            int minX = Integer.MAX_VALUE, minY = minX, minZ = minX, maxX = Integer.MIN_VALUE, maxY = maxX, maxZ = maxX;
+            for (var field : fields) {
+                minX = Math.min(minX, field.x);
+                minY = Math.min(minY, field.y);
+                minZ = Math.min(minZ, field.z);
+                maxX = Math.max(maxX, field.x);
+                maxY = Math.max(maxY, field.y);
+                maxZ = Math.max(maxZ, field.z);
+            }
+            // No field is larger than this, and a light drawn away from the center of its field reaches less far.
+            int r = DynamicLightField.CAPTURE_RADIUS;
+            return new Reach(minX - r, minY - r, minZ - r, maxX + r, maxY + r, maxZ + r);
+        }
+        boolean contains(int x, int y, int z) {
+            return x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
         }
 
     }
@@ -262,12 +286,8 @@ public final class DynamicLightClient {
         private final ReadView previous;
         private MeshScope() {
             previous = MESH_VIEW.get();
-            if (previous == null) {
-                ReadView view = publication;
-                MESH_VIEW.set(view);
-                if (!view.fields.isEmpty())
-                    Arrays.fill(CELL_CACHE.get().valid, false);
-            }
+            if (previous == null)
+                MESH_VIEW.set(publication);
         }
         @Override
         public void close() {
@@ -308,38 +328,49 @@ public final class DynamicLightClient {
         int cell = sample(x, y, z);
         return (cell & 0xFFF) | brightness(cell) << 12;
     }
-    // Adjacent vanilla terrain vertices repeatedly sample the same eight block centers.
-    // Bound the cache per mesh thread and retain results only for one immutable publication.
-    private static final ThreadLocal<CellCache> CELL_CACHE = ThreadLocal.withInitial(CellCache::new);
-
+    /**
+     * Cells one thread sampled lately. Adjacent terrain vertices share most of the eight cells around them, and block
+     * entities and particles ask for the same cells frame after frame. A cell stays the same for one publication.
+     */
     private static final class CellCache {
 
-        final int[] x = new int[2048], y = new int[2048], z = new int[2048], value = new int[2048];
-        final boolean[] valid = new boolean[2048];
+        private final int[] xs, ys, zs, values;
+        /** Publication each cell was sampled from. */
+        private final long[] views;
+        CellCache(int size) {
+            xs = new int[size];
+            ys = new int[size];
+            zs = new int[size];
+            values = new int[size];
+            views = new long[size];
+        }
+        int sample(ReadView view, int x, int y, int z) {
+            int i = (x * 31 + y * 103 + z * 317) & (values.length - 1);
+            if (views[i] != view.id || xs[i] != x || ys[i] != y || zs[i] != z) {
+                values[i] = sampleCell(view, x, y, z);
+                xs[i] = x;
+                ys[i] = y;
+                zs[i] = z;
+                views[i] = view.id;
+            }
+            return values[i];
+        }
 
+    }
+    private static final ThreadLocal<CellCache> THREAD_CELLS = ThreadLocal.withInitial(() -> new CellCache(2048));
+    /** For the client thread, which draws everything in sight and is slow to look up its thread-locals. */
+    private static final CellCache CLIENT_CELLS = new CellCache(8192);
+    private static volatile Thread clientThread;
+
+    private static CellCache cells() {
+        return Thread.currentThread() == clientThread ? CLIENT_CELLS : THREAD_CELLS.get();
     }
     public static int sample(World world, int x, int y, int z) {
         ReadView view = MESH_VIEW.get();
-        if (view != null)
-            return view.fields.isEmpty() ? 0 : sampleMesh(view, world, x, y, z);
-        return samplePublished(publication, world, x, y, z);
+        return sample(view == null ? publication : view, world, x, y, z);
     }
-    private static int samplePublished(ReadView view, World world, int x, int y, int z) {
-        return world == null || world != view.world || view.fields.isEmpty() ? 0 : sampleCell(view, x, y, z);
-    }
-    private static int sampleMesh(ReadView view, World world, int x, int y, int z) {
-        if (world == null || world != view.world)
-            return 0;
-        CellCache cache = CELL_CACHE.get();
-        int i = (x * 31 + y * 103 + z * 317) & (cache.valid.length - 1);
-        if (!cache.valid[i] || cache.x[i] != x || cache.y[i] != y || cache.z[i] != z) {
-            cache.value[i] = sampleCell(view, x, y, z);
-            cache.x[i] = x;
-            cache.y[i] = y;
-            cache.z[i] = z;
-            cache.valid[i] = true;
-        }
-        return cache.value[i];
+    private static int sample(ReadView view, World world, int x, int y, int z) {
+        return world == null || world != view.world || view.fields.isEmpty() ? 0 : sample(view, x, y, z);
     }
     private static int sampleCell(ReadView view, int x, int y, int z) {
         int value = 0;
@@ -372,16 +403,13 @@ public final class DynamicLightClient {
             return 0;
         // A terrain mesh pins one publication and never uses an entity draw's light.
         ReadView mesh = MESH_VIEW.get();
-        if (mesh != null) {
-            if (mesh.fields.isEmpty())
-                return 0;
-            return DynamicLightField.brightness(sampleMesh(mesh, world, x, y, z), mesh.projected);
-        }
+        if (mesh != null)
+            return DynamicLightField.brightness(sample(mesh, world, x, y, z), mesh.projected);
         Integer objectLight = com.sumirelabs.pulsar.rgb.DynamicObjectLight.blockLight(world);
         if (objectLight != null)
             return objectLight;
         ReadView view = publication;
-        return DynamicLightField.brightness(samplePublished(view, world, x, y, z), view.projected);
+        return DynamicLightField.brightness(sample(view, world, x, y, z), view.projected);
     }
     public static void reset() {
         DynamicLightRebuilds.clear();
@@ -410,6 +438,7 @@ public final class DynamicLightClient {
         predictionStale = false;
     }
     public static void tick() {
+        clientThread = Thread.currentThread();
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.world != owner || mc.getConnection() != connection || mc.player != player) {
             DynamicLightRebuilds.clear();
