@@ -231,6 +231,7 @@ public final class DynamicLightProbe {
         verifyBurningEntities(world, manager, tick, player);
         verifyContinuousMovement(world, manager, tick, player);
         verifyStillLights(world, manager, tick);
+        verifyOrbs(world, manager, tick);
         verifyEmitterChecks(world, manager, tick, player);
         verifyUnloads(world, manager, tick);
         verifySurroundings();
@@ -568,6 +569,63 @@ public final class DynamicLightProbe {
         world.loadedEntityList.clear();
         manager.tick(tick);
         check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Removed lamp retained light");
+    }
+    /** The light captured for an orb serves until the orb is too far from it or half a second is over. */
+    private static void verifyOrbs(ProbeWorld world, DynamicLights manager, TickEvent.WorldTickEvent tick)
+        throws Exception {
+        var orb = new net.minecraft.entity.item.EntityXPOrb(world, 16.5, 72, 8.5, 3);
+        orb.setEntityId(810);
+        orb.motionX = orb.motionY = orb.motionZ = 0;
+        world.loadedEntityList.add(orb);
+        awaitLight(world, manager, tick, new BlockPos(16, 72, 8), 6);
+        var source = (DynamicLights.Source) sources(world).get(810);
+        moveOrb(manager, tick, orb, source, 20.5);
+        check(source.pos.getX() == 20, "An orb kept a light captured 4 blocks away");
+        for (int i = 1; i < DynamicLights.ORB_CAPTURE_TICKS; i++) {
+            moveOrb(manager, tick, orb, source, 20.5 + i * .2);
+            check(source.pos.getX() == 20, "An orb near its captured light was captured again after " + i + " ticks");
+            check(DynamicLights.gameplay(world, 20, 72, 8) == 6, "A flying orb lost its light");
+        }
+        moveOrb(manager, tick, orb, source, 22.5);
+        check(source.pos.getX() == 22, "An orb kept an old light");
+        awaitLight(world, manager, tick, new BlockPos(22, 72, 8), 6);
+        // What counts is where a fast orb will be until the next chance to capture it.
+        moveOrb(manager, tick, orb, source, 18.5);
+        check(source.pos.getX() == 18, "An orb kept a light captured 4 blocks away");
+        moveOrb(manager, tick, orb, source, 20.5);
+        check(source.pos.getX() == 18, "An orb 2 blocks away was captured again");
+        orb.motionX = 1;
+        moveOrb(manager, tick, orb, source, 20.5);
+        check(source.pos.getX() == 20, "A fast orb outran its light");
+        // Its strength still changes at once, and nothing else may lag behind.
+        orb.motionX = 0;
+        moveOrb(manager, tick, orb, source, 21.5);
+        check(source.pos.getX() == 20, "An orb 1 block away was captured again");
+        var options = com.sumirelabs.pulsar.config.PulsarConfig.dynamicLights;
+        options.entityLightLevels = new String[]{"minecraft:xp_orb=9"};
+        moveOrb(manager, tick, orb, source, 21.5);
+        options.entityLightLevels = new String[0];
+        check(source.emission >>> 12 == 9, "An orb kept its old strength");
+        world.loadedEntityList.clear();
+        EntityItem torch = new EntityItem(world, 20.5, 72, 8.5, new ItemStack(Blocks.TORCH));
+        torch.setEntityId(811);
+        world.loadedEntityList.add(torch);
+        manager.tick(tick);
+        source = (DynamicLights.Source) sources(world).get(811);
+        torch.setPosition(21.5, 72, 8.5);
+        manager.tick(tick);
+        check(source.pos.getX() == 21, "A dropped torch kept its old light");
+        world.loadedEntityList.clear();
+        manager.tick(tick);
+        check(DynamicLights.gameplay(world, 20, 72, 8) == 0, "Removed orb retained light");
+    }
+    /** One tick with the orb at x, once the worker is done with it. */
+    private static void moveOrb(DynamicLights manager, TickEvent.WorldTickEvent tick,
+        net.minecraft.entity.item.EntityXPOrb orb, DynamicLights.Source source, double x) throws Exception {
+        if (source.pending != null)
+            source.pending.get(2, java.util.concurrent.TimeUnit.SECONDS);
+        orb.setPosition(x, 72, 8.5);
+        manager.tick(tick);
     }
     /** The quick look that leaves out dark entities and block entities never leaves out one that carries light. */
     private static void verifyEmitterChecks(ProbeWorld world, DynamicLights manager, TickEvent.WorldTickEvent tick,

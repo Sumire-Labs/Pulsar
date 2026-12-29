@@ -9,6 +9,7 @@ import com.sumirelabs.pulsar.core.RgbMixinSelection;
 import com.sumirelabs.pulsar.rgb.RgbSettings;
 import com.sumirelabs.pulsar.util.LoadedChunks;
 
+import net.minecraft.entity.item.EntityXPOrb;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
@@ -69,6 +70,13 @@ public final class DynamicLights {
     static final long CAPTURE_BUDGET_NANOS = 2_000_000L;
     static final double NEAR_PLAYER = 96;
     static final long MAX_FAR_WAIT_TICKS = 20;
+    /**
+     * An experience orb is captured again once it is this many blocks away from its last capture, or after this many
+     * ticks. Orbs come in dozens and fly to the player, and capturing each of them in every block it crossed took the
+     * whole budget. Clients draw the light at the orb itself, so only its shadows and server-side light queries lag.
+     */
+    static final double ORB_CAPTURE_REACH = 2.5;
+    static final int ORB_CAPTURE_TICKS = 10;
     private static final class State {
 
         final Map<Integer, Source> sources = new LinkedHashMap<>();
@@ -306,7 +314,17 @@ public final class DynamicLights {
             emission = DynamicLightField.merge(emission,
                 DynamicLightEmitters.dimmed(DynamicLightGeometry.fireEmission(world, pos, rgb), explosive));
         LoadedChunks.restoreUnload(chunk, unloading);
+        if (entity instanceof EntityXPOrb orb)
+            pos = capturePos(state, orb, pos);
         return emission != 0 && track(state, present, entity.getEntityId(), pos, emission);
+    }
+    /** Where to capture the light of an orb in block pos: its last place, if the orb is still near it next tick. */
+    private static BlockPos capturePos(State state, EntityXPOrb orb, BlockPos pos) {
+        Source source = state.sources.get(orb.getEntityId());
+        if (source == null || source.dirty || state.tick - source.sampled >= ORB_CAPTURE_TICKS)
+            return pos;
+        double x = orb.posX + orb.motionX, y = orb.posY + orb.height * .5 + orb.motionY, z = orb.posZ + orb.motionZ;
+        return source.pos.distanceSqToCenter(x, y, z) < ORB_CAPTURE_REACH * ORB_CAPTURE_REACH ? source.pos : pos;
     }
     /** Whether the worker would only repeat the field of a light that stands still, as it nearly always would. */
     private static boolean unchanged(DynamicLightGeometry.Sampler sampler, World world, Source source, boolean rgb) {
