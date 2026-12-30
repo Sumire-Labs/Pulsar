@@ -74,6 +74,8 @@ public final class WorldLightManager {
     private volatile com.sumirelabs.pulsar.rgb.RgbContextualLightManager rgbContextualLight;
     // A client of a server that sends no colors computes them itself; brightness stays the server's.
     private final boolean clientColors;
+    /** Without it a client cannot tell wrong light from light whose source it was not sent. */
+    private final boolean allLightIsSent;
 
     private final SnapshotChunkMap loadedChunkMap = new SnapshotChunkMap();
     // Only accessed by server-thread packet/update callbacks, never by workers.
@@ -133,6 +135,7 @@ public final class WorldLightManager {
         this.contextualLight = new ContextualLightManager(world, this.heightContext);
         this.clientColors = world.isRemote && com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled()
             && Pulsar.proxy.clientComputesColors();
+        this.allLightIsSent = !world.isRemote || Pulsar.proxy.serverSendsAllLight();
         this.rgbContextualLight = !world.isRemote && com.sumirelabs.pulsar.core.RgbMixinSelection.rgbEnabled()
             && com.sumirelabs.pulsar.api.RgbStateProperties.hasDynamicStates()
                 ? new com.sumirelabs.pulsar.rgb.RgbContextualLightManager(world, this.heightContext)
@@ -392,7 +395,7 @@ public final class WorldLightManager {
     }
 
     public void queueClientSectionPacket(final Chunk chunk, final Boolean[] emptySections,
-        final Int2IntOpenHashMap blockLightChanges, final BitSet skyLayers) {
+        final BitSet blockSections, final Int2IntOpenHashMap blockLightChanges, final BitSet skyLayers) {
         final boolean[] knownEmpty = ((PulsarChunk) chunk).pulsar$getSkyEmptinessMap();
         if (skyLayers != null && knownEmpty != null) {
             // A neighbour can have its turn first. It must not take new sections for empty and drop their light.
@@ -402,7 +405,14 @@ public final class WorldLightManager {
         if (this.skyQueue != null)
             this.skyQueue.queuePacketSkyLight(chunk.x, chunk.z, chunk, emptySections, skyLayers);
         if (this.blockQueue != null)
-            this.blockQueue.queuePacketBlockLight(chunk.x, chunk.z, chunk, emptySections, blockLightChanges);
+            this.blockQueue.queuePacketBlockLight(chunk.x, chunk.z, chunk, emptySections,
+                blockSections == null || this.allLightIsSent ? blockSections : new BitSet(), blockLightChanges);
+    }
+
+    /** Light from a packet that waits for its own task can go on beyond the chunks of a client's present task. */
+    public void continueBlockLight(final int x, final int y, final int z) {
+        if (this.allLightIsSent && this.getLoadedChunk(x >> 4, z >> 4) != null)
+            this.blockQueue.queueBlockChange(x, y, z);
     }
 
     public void removeChunkFromQueues(final int cx, final int cz) {
@@ -1106,9 +1116,9 @@ public final class WorldLightManager {
         boolean edgeOverflowed = false;
         try {
             if (task.loadInitChunk != null && task.initialLightChunk == null) {
-                if (task.packetBlockLight != null && blockEngine instanceof ScalarBlockEngine scalar) {
+                if (task.packetSections != null && blockEngine instanceof ScalarBlockEngine scalar) {
                     scalar.reconcilePacketBlockLight(task.loadInitChunk, task.loadInitEmptySections,
-                        task.packetBlockLight);
+                        task.packetSections, task.packetBlockLight);
                 } else {
                     // Persisted-light chunk: nibble/emptiness-map init only, no BFS.
                     blockEngine.loadInChunk(task.loadInitChunk, task.loadInitEmptySections);

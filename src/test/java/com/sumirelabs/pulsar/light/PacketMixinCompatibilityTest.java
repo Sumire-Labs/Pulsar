@@ -65,7 +65,7 @@ class PacketMixinCompatibilityTest {
             if (mode.equals("vanilla") || sectionsInData) {
                 assertTrue(output.contains("CANONICAL_HANDSHAKE_PASS"), output);
                 assertTrue(output.contains("CANONICAL_INITIAL_SYNC_PASS coordinates=49 packets=2"), output);
-                assertTrue(output.contains("SKY_PACKET_PASS"), output);
+                assertTrue(output.contains("SECTION_PACKET_PASS type=BLOCK"), output);
             }
             if (overwritten)
                 assertTrue(output.contains("OVERWRITTEN_CHUNK_UPDATE_PASS"), output);

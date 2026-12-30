@@ -47,6 +47,8 @@ public final class ChunkTasks {
      */
     public Chunk loadInitChunk;
     public Boolean[] loadInitEmptySections;
+    /** Sections whose block light came with packets, by index in the light arrays. */
+    public BitSet packetSections;
     /** Old and incoming block-light levels packed into one byte per changed packet face cell. */
     public Int2IntOpenHashMap packetBlockLight;
     /** Heights above the world's bottom of the cell layers where sections from packets and others meet. */

@@ -149,7 +149,7 @@ public final class PacketLightProbe {
         BlockEventProbe.verify();
         if (!Boolean.getBoolean("issue24.sponge") && !Boolean.getBoolean("pulsar.overwrittenChunkUpdate")) {
             verifyCanonicalInitialSync();
-            SkyPacketProbe.verify();
+            SectionPacketProbe.verify();
         }
         System.out.println("PACKET_SCALAR_SEAMS_PASS cases=2");
         if (Boolean.getBoolean("pulsar.overwrittenChunkUpdate"))

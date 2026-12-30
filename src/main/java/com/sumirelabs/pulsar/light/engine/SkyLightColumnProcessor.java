@@ -438,15 +438,7 @@ final class SkyLightColumnProcessor {
             return false;
         final int expected = engine.calculateLightValue(worldX, worldY, worldZ, level);
         // The rest may come from a chunk that this client does not have.
-        return expected == level || expected < level && this.isBesideMissingChunk(worldX, worldZ);
-    }
-
-    private boolean isBesideMissingChunk(final int worldX, final int worldZ) {
-        for (final PulsarEngine.AxisDirection direction : PulsarEngine.ONLY_HORIZONTAL_DIRECTIONS) {
-            if (this.engine.getChunkInCache((worldX + direction.x) >> 4, (worldZ + direction.z) >> 4) == null)
-                return true;
-        }
-        return false;
+        return expected == level || expected < level && engine.isBesideMissingChunk(worldX, worldZ);
     }
 
     void propagateBlockChange(final int blockX, final int blockY, final int blockZ) {

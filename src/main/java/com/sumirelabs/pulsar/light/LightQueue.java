@@ -237,8 +237,12 @@ public final class LightQueue {
     }
 
     synchronized void queuePacketBlockLight(final int cx, final int cz, final Chunk chunk,
-        final Boolean[] emptySections, final Int2IntOpenHashMap changes) {
+        final Boolean[] emptySections, final BitSet sections, final Int2IntOpenHashMap changes) {
         final ChunkTasks tasks = this.prepareLoadInit(cx, cz, chunk, emptySections);
+        if (tasks.packetSections == null)
+            tasks.packetSections = sections;
+        else if (sections != null)
+            tasks.packetSections.or(sections);
         if (tasks.packetBlockLight == null) {
             tasks.packetBlockLight = changes;
         } else if (changes != null) {
@@ -265,6 +269,7 @@ public final class LightQueue {
     private ChunkTasks prepareLoadInit(final int cx, final int cz, final Chunk chunk, final Boolean[] emptySections) {
         final ChunkTasks tasks = this.getOrCreate(CoordinateUtils.getChunkKey(cx, cz));
         if (tasks.loadInitChunk != chunk) {
+            tasks.packetSections = null;
             tasks.packetBlockLight = null;
             tasks.packetSkyLayers = null;
         }

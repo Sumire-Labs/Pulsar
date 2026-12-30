@@ -5,12 +5,16 @@
 package com.sumirelabs.pulsar.light.engine;
 
 import java.util.Arrays;
+import java.util.BitSet;
+
+import javax.annotation.Nullable;
 
 import com.sumirelabs.pulsar.compat.FluidLightBridge;
 import com.sumirelabs.pulsar.light.ContextualLightPalette;
 import com.sumirelabs.pulsar.light.PulsarChunk;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
+import com.sumirelabs.pulsar.world.PulsarWorld;
 
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.world.World;
@@ -240,9 +244,9 @@ public class ScalarBlockEngine extends PulsarEngine {
         this.performLightDecrease();
     }
 
-    /** Carry block-light changes across faces whose old levels were overwritten by a section packet. */
+    /** Fits the light from section packets into its surroundings, which were lit with the sections before them. */
     public final void reconcilePacketBlockLight(final Chunk chunk, final Boolean[] emptySections,
-        final Int2IntOpenHashMap changes) {
+        final BitSet sections, @Nullable final Int2IntOpenHashMap changes) {
         final boolean topologyChanged = this.packetChangesTopology(chunk, emptySections);
         // A decrease can immediately restore the same values. Compute the render
         // range from the dirty nibbles at publication instead of tracking each write.
@@ -255,41 +259,15 @@ public class ScalarBlockEngine extends PulsarEngine {
             if (topologyChanged) {
                 this.initializeLoadedSections(chunk, emptySections);
             }
-            final boolean darknessOnly = this.packetClearMasks != null
-                && packetClearsOnly(changes);
-            if (darknessOnly) {
-                Arrays.fill(this.packetClearMasks, -1);
+            if (changes != null) {
+                this.queuePacketChanges(chunk, changes);
+                this.performLightDecrease();
             }
-            final var entries = changes.int2IntEntrySet().fastIterator();
-            while (entries.hasNext()) {
-                final var entry = entries.next();
-                int pos = entry.getIntKey(), levels = entry.getIntValue();
-                int x = (chunk.x << 4) | (pos & 15), y = pos >> 8, z = (chunk.z << 4) | ((pos >> 4) & 15);
-                int oldLevel = levels >> 4, newLevel = levels & 15;
-                long encoded = encodeCoords(x, z, y, this.coordinateOffset);
-                if (oldLevel > newLevel) {
-                    int directions = ALL_DIRECTIONS_BITSET;
-                    if (darknessOnly) {
-                        final int sectionMask = this.packetClearMask(chunk.x, y >> 4, chunk.z);
-                        final int exits = SECTION_BOUNDARY_DIRECTIONS[pos & 4095];
-                        directions = sectionMask & exits;
-                        if ((sectionMask & PACKET_SECTION_HAS_LIGHT) != 0) {
-                            this.setLightLevel(x, y, z, 0);
-                            directions |= ALL_DIRECTIONS_BITSET & ~exits;
-                        }
-                    } else {
-                        this.setLightLevel(x, y, z, newLevel);
-                    }
-                    if (directions != 0) {
-                        this.appendToDecreaseQueue(encoded | ((long) directions << DIRECTION_SHIFT)
-                            | this.encodeQueueLevel(oldLevel));
-                    }
-                }
-                if (newLevel > 0) {
-                    IBlockState state = this.getBlockState(x, y, z);
-                    this.appendToIncreaseQueue(encoded | ((long) ALL_DIRECTIONS_BITSET << DIRECTION_SHIFT)
-                        | this.encodeQueueLevel(newLevel)
-                        | sidedFlag(this.lightInfoAt(state, x, y, z)) | FLAG_WRITE_LEVEL);
+            for (int i = sections.nextSetBit(0); i >= 0; i = sections.nextSetBit(i + 1)) {
+                for (final AxisDirection direction : AXIS_DIRECTIONS) {
+                    // The section below checked the face between two new sections.
+                    if (direction.y >= 0 || !sections.get(i - 1))
+                        this.checkFace(chunk.x, this.minLightSection + i, chunk.z, direction);
                 }
             }
             this.performLightDecrease();
@@ -298,6 +276,84 @@ public class ScalarBlockEngine extends PulsarEngine {
             this.comparePacketRenderLight = false;
             this.destroyCaches();
         }
+    }
+
+    /** Carry block-light changes across faces whose old levels were overwritten by a section packet. */
+    private void queuePacketChanges(final Chunk chunk, final Int2IntOpenHashMap changes) {
+        final boolean darknessOnly = this.packetClearMasks != null
+            && packetClearsOnly(changes);
+        if (darknessOnly) {
+            Arrays.fill(this.packetClearMasks, -1);
+        }
+        final var entries = changes.int2IntEntrySet().fastIterator();
+        while (entries.hasNext()) {
+            final var entry = entries.next();
+            int pos = entry.getIntKey(), levels = entry.getIntValue();
+            int x = (chunk.x << 4) | (pos & 15), y = pos >> 8, z = (chunk.z << 4) | ((pos >> 4) & 15);
+            // Since the packet came, tasks of neighbour chunks may have taken light away, which must not come back, or
+            // brought some that now has to leave with the old light.
+            int present = this.getLightLevel(x, y, z);
+            int oldLevel = Math.max(levels >> 4, present), newLevel = Math.min(levels & 15, present);
+            long encoded = encodeCoords(x, z, y, this.coordinateOffset);
+            if (oldLevel > newLevel) {
+                int directions = ALL_DIRECTIONS_BITSET;
+                if (darknessOnly) {
+                    final int sectionMask = this.packetClearMask(chunk.x, y >> 4, chunk.z);
+                    final int exits = SECTION_BOUNDARY_DIRECTIONS[pos & 4095];
+                    directions = sectionMask & exits;
+                    if ((sectionMask & PACKET_SECTION_HAS_LIGHT) != 0) {
+                        this.setLightLevel(x, y, z, 0);
+                        directions |= ALL_DIRECTIONS_BITSET & ~exits;
+                    }
+                } else {
+                    this.setLightLevel(x, y, z, newLevel);
+                }
+                if (directions != 0) {
+                    this.appendToDecreaseQueue(encoded | ((long) directions << DIRECTION_SHIFT)
+                        | this.encodeQueueLevel(oldLevel));
+                }
+            }
+            if (newLevel > 0) {
+                IBlockState state = this.getBlockState(x, y, z);
+                this.appendToIncreaseQueue(encoded | ((long) ALL_DIRECTIONS_BITSET << DIRECTION_SHIFT)
+                    | this.encodeQueueLevel(newLevel)
+                    | sidedFlag(this.lightInfoAt(state, x, y, z)) | FLAG_RECHECK_LEVEL);
+            }
+        }
+    }
+
+    /**
+     * Corrects the light on both sides of a face of a new section. Its levels alone do not tell all: a slab can come or
+     * go without a change of them, and light that left the section and came back in may have lost its way since.
+     */
+    private void checkFace(final int chunkX, final int sectionY, final int chunkZ, final AxisDirection out) {
+        final int inside = chunkX + 5 * chunkZ + (5 * 5) * sectionY + this.chunkSectionIndexOffset;
+        final int outside = inside + out.x + 5 * out.z + (5 * 5) * out.y;
+        if (this.nibbleCache[inside] == null || this.nibbleCache[outside] == null
+            || this.areBothEdgeSectionsZero(inside, outside))
+            return;
+        final int edge = out.x + out.y + out.z > 0 ? 15 : 0;
+        for (int cell = 0; cell < 256; ++cell) {
+            final int x = chunkX << 4 | (out.x != 0 ? edge : cell & 15);
+            final int y = sectionY << 4 | (out.y != 0 ? edge : cell >> 4);
+            final int z = chunkZ << 4 | (out.z != 0 ? edge : out.x != 0 ? cell & 15 : cell >> 4);
+            if (this.getLightLevel(x, y, z) != 0 || this.getLightLevel(x + out.x, y + out.y, z + out.z) != 0) {
+                this.correctLight(x, y, z);
+                this.correctLight(x + out.x, y + out.y, z + out.z);
+            }
+        }
+    }
+
+    private void correctLight(final int x, final int y, final int z) {
+        final int level = this.getLightLevel(x, y, z);
+        final IBlockState state = this.getBlockState(x, y, z);
+        final int info = this.lightInfoAt(state, x, y, z);
+        // The server knows more about a light that depends on more than the state, or in a chunk that is not here.
+        if (LightInfo.hasContextualValues(info))
+            return;
+        final int expected = this.calculateLightValueWithInfo(x, y, z, level, state, info);
+        if (expected > level || expected < level && !this.isBesideMissingChunk(x, z))
+            this.checkBlock(x, y, z);
     }
 
     private static boolean packetClearsOnly(final Int2IntOpenHashMap changes) {
@@ -477,6 +533,8 @@ public class ScalarBlockEngine extends PulsarEngine {
 
                 final SWMRNibbleArray destinationNibble = this.nibbleCache[sectionIndex];
                 if (destinationNibble == null) {
+                    if (this.isClientSide && this.heightContext.containsBlockY(offY))
+                        ((PulsarWorld) this.world).pulsar$getLightManager().continueBlockLight(offX, offY, offZ);
                     continue;
                 }
 

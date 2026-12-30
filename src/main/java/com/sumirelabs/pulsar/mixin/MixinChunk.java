@@ -373,7 +373,8 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
         if (replaced == null)
             manager.queueChunkLoadInit(this.x, this.z, self, empty);
         else
-            manager.queueClientSectionPacket(self, empty, replaced.blockLightChanges(), skyLayers);
+            manager.queueClientSectionPacket(self, empty, replaced.blockSections(), replaced.blockLightChanges(),
+                skyLayers);
     }
 
     @Override

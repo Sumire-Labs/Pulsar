@@ -67,6 +67,12 @@ public final class ReplacedSections {
         return this.replaced.get(this.height.getLightSectionIndex(sectionY));
     }
 
+    /** By index in the light arrays, or null if the client takes the block light without a check. */
+    @Nullable
+    public BitSet blockSections() {
+        return this.block == null ? null : this.replaced;
+    }
+
     /** Heights above the world's bottom of the cell layers where replaced and other sections meet. */
     @Nullable
     public BitSet skyLayers() {

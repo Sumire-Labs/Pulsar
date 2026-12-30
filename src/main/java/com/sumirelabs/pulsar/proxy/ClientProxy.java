@@ -75,6 +75,10 @@ public class ClientProxy extends CommonProxy {
         return !com.sumirelabs.pulsar.rgb.RgbClient.serverHasRgbChannel;
     }
     @Override
+    public boolean serverSendsAllLight() {
+        return com.sumirelabs.pulsar.rgb.CanonicalLightClient.serverHasChannel;
+    }
+    @Override
     public void computedRgb(net.minecraft.world.chunk.Chunk chunk, boolean sky) {
         com.sumirelabs.pulsar.rgb.RgbClient.computed(chunk, sky);
     }

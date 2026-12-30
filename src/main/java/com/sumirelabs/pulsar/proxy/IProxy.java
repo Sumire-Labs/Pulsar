@@ -25,6 +25,10 @@ public interface IProxy {
     default boolean clientComputesColors() {
         return false;
     }
+    /** Whether a client world created now is sent the light of sections without blocks. Only Pulsar does that. */
+    default boolean serverSendsAllLight() {
+        return true;
+    }
     /** A client computed a color snapshot of this chunk itself. */
     default void computedRgb(net.minecraft.world.chunk.Chunk chunk, boolean sky) {}
 
