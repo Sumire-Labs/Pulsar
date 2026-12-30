@@ -150,6 +150,8 @@ public final class CornerLightTweaker implements ITweaker {
             if (Boolean.getBoolean("pulsar.overwrittenChunkUpdate"))
                 Mixins.addConfiguration("pulsar-overwritten-chunk-update-test.mixins.json");
             Mixins.addConfiguration("pulsar-packet-test.mixins.json");
+            if (Boolean.getBoolean("pulsar.sectionsInData"))
+                Mixins.addConfiguration("pulsar-sections-in-data-test.mixins.json");
             if (sponge && !first)
                 Mixins.addConfiguration("pulsar-sponge-packet-test.mixins.json");
             return;

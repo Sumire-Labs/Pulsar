@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8.7",
+  "compatibilityLevel": "JAVA_8",
+  "package": "com.sumirelabs.pulsar.light.nativeprobe.mixin",
+  "mixins": ["SectionsInData"],
+  "mixinextras": {"minVersion": "0.5.0"},
+  "injectors": {"defaultRequire": 1}
+}

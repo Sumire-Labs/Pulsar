@@ -84,6 +84,9 @@ class TaskFailureRecoveryTest {
         public boolean pulsar$hasSavedLightValid() {
             return false;
         }
+        public int pulsar$getSectionsRead() {
+            return 0;
+        }
         public SWMRNibbleArray[] pulsar$getBlockNibbles() {
             return null;
         }

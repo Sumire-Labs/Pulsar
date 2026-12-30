@@ -19,15 +19,17 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.sumirelabs.pulsar.api.ExtendedChunk;
 import com.sumirelabs.pulsar.light.ChunkLightHelper;
 import com.sumirelabs.pulsar.light.PulsarChunk;
+import com.sumirelabs.pulsar.light.ReplacedSections;
 import com.sumirelabs.pulsar.light.SWMRNibbleArray;
 import com.sumirelabs.pulsar.light.WorldLightManager;
 import com.sumirelabs.pulsar.light.engine.PulsarEngine;
-import com.sumirelabs.pulsar.util.ByteArrays;
 import com.sumirelabs.pulsar.util.LoadedChunks;
 import com.sumirelabs.pulsar.util.WorldHeightContext;
 import com.sumirelabs.pulsar.util.WorldUtil;
@@ -38,10 +40,9 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.EnumSkyBlock;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.BlockStateContainer;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
-
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 
 /**
  * Owns Pulsar's per-chunk state and chunk lifecycle integration.
@@ -77,6 +78,7 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
     @Unique private volatile boolean pulsar$lightUsable;
     @Unique private volatile boolean pulsar$savedLightValid;
     @Unique private volatile boolean pulsar$lightDirty;
+    @Unique private int pulsar$sectionsRead;
 
     public void pulsar$markLightDirty() {
         this.pulsar$lightDirty = true;
@@ -129,29 +131,27 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
     @Inject(method = "read", at = @At("HEAD"), require = 0)
     private void pulsar$beforeRead(final PacketBuffer buf, final int availableSections,
         final boolean full, final CallbackInfo ci,
-        @Share("previousBlockLight") final LocalRef<byte[][]> previous,
-        @Share("skyLayers") final LocalRef<BitSet> skyLayers) {
-        if (!this.world.isRemote || !this.pulsar$isLightUsable() || full || availableSections == 0)
+        @Share("replaced") final LocalRef<ReplacedSections> replaced) {
+        this.pulsar$sectionsRead = 0;
+        if (!this.world.isRemote || !this.pulsar$isLightUsable() || full)
             return;
         final WorldLightManager manager = ((PulsarWorld) this.world).pulsar$getLightManager();
         if (manager == null)
             return;
-        final WorldHeightContext height = this.pulsar$getHeightContext();
-        if (this.world.provider.hasSkyLight() && !manager.usesAuthoritativeClientLight(true))
-            skyLayers.set(ChunkLightHelper.beforeSkyPacket(
-                height, this.pulsar$skyNibbles, this.getBlockStorageArray(), availableSections));
-        if (manager.usesAuthoritativeClientLight(false))
-            return;
-        final byte[][] snapshot = new byte[this.pulsar$blockNibbles.length][];
-        for (int i = 0; i < snapshot.length; ++i) {
-            if (!height.packetIncludes(availableSections, height.getMinLightSection() + i))
-                continue;
-            final SWMRNibbleArray nibble = this.pulsar$blockNibbles[i];
-            final byte[] bytes = nibble == null ? null : nibble.getVisibleData();
-            if (bytes != null)
-                snapshot[i] = bytes.clone();
-        }
-        previous.set(snapshot);
+        final boolean block = !manager.usesAuthoritativeClientLight(false);
+        final boolean sky = this.world.provider.hasSkyLight() && !manager.usesAuthoritativeClientLight(true);
+        if (block || sky)
+            replaced.set(new ReplacedSections(this.pulsar$getHeightContext(), this.getBlockStorageArray(),
+                block ? this.pulsar$blockNibbles : null, sky ? this.pulsar$skyNibbles : null));
+    }
+
+    @WrapOperation(method = "read", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/chunk/storage/ExtendedBlockStorage;getData()Lnet/minecraft/world/chunk/BlockStateContainer;"), require = 0)
+    private BlockStateContainer pulsar$beforeSection(final ExtendedBlockStorage section,
+        final Operation<BlockStateContainer> original, @Share("replaced") final LocalRef<ReplacedSections> replaced) {
+        ++this.pulsar$sectionsRead;
+        if (replaced.get() != null)
+            replaced.get().add(section);
+        return original.call(section);
     }
 
     /**
@@ -341,20 +341,26 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
     @Inject(method = "read", at = @At("RETURN"), require = 0)
     private void pulsar$onRead(final PacketBuffer buf, final int availableSections,
         final boolean groundUpContinuous, final CallbackInfo ci,
-        @Share("previousBlockLight") final LocalRef<byte[][]> previous,
-        @Share("skyLayers") final LocalRef<BitSet> skyLayers) {
+        @Share("replaced") final LocalRef<ReplacedSections> shared) {
         if (!this.world.isRemote) {
             return;
         }
         final Chunk self = (Chunk) (Object) this;
-        final BitSet layers = skyLayers.get();
+        ReplacedSections replaced = shared.get();
+        if (replaced != null && replaced.isEmpty()) {
+            // Without new sections all light stays. The vanilla bytes of unset sections would bring old light back.
+            if (availableSections == 0)
+                return;
+            replaced = null; // Another mod reads the sections in its own way, so any of them can be new.
+        }
+        final BitSet skyLayers = replaced == null ? null : replaced.skyLayers();
 
         ChunkLightHelper.wrapVanillaBlock(
             this.pulsar$getHeightContext(), this.pulsar$blockNibbles, this.getBlockStorageArray());
         if (this.world.provider.hasSkyLight()) {
             ChunkLightHelper.wrapVanillaSky(
                 this.pulsar$getHeightContext(), this.pulsar$skyNibbles, this.getBlockStorageArray(),
-                layers == null ? -1 : availableSections);
+                skyLayers == null ? null : replaced);
         }
 
         final WorldLightManager manager = ((PulsarWorld) this.world).pulsar$getLightManager();
@@ -364,45 +370,10 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
         manager.registerChunk(self);
         this.pulsar$lightReady = true;
         final Boolean[] empty = PulsarEngine.getEmptySectionsForChunk(self);
-        final byte[][] oldLight = previous.get();
-        if (oldLight == null && layers == null)
+        if (replaced == null)
             manager.queueChunkLoadInit(this.x, this.z, self, empty);
         else
-            manager.queueClientSectionPacket(self, empty,
-                oldLight == null ? null : this.pulsar$packetBlockLightChanges(oldLight, availableSections), layers);
-    }
-
-    @Unique
-    private Int2IntOpenHashMap pulsar$packetBlockLightChanges(final byte[][] previous,
-        final int mask) {
-        final WorldHeightContext height = this.pulsar$getHeightContext();
-        Int2IntOpenHashMap changes = null;
-        for (int i = 0; i < previous.length; ++i) {
-            if (!height.packetIncludes(mask, height.getMinLightSection() + i))
-                continue;
-            final SWMRNibbleArray nibble = this.pulsar$blockNibbles[i];
-            final byte[] current = nibble == null ? null : nibble.getVisibleData();
-            if (ByteArrays.equals(previous[i], current))
-                continue;
-            final int y = ((height.getMinLightSection() + i) << 4) << 8;
-            final byte[] before = previous[i];
-            for (int row = 0; row < 256; ++row) {
-                final int z = row & 15, localY = row >> 4;
-                final int stride = z == 0 || z == 15 || localY == 0 || localY == 15 ? 1 : 15;
-                final int start = row << 4;
-                for (int cell = start; cell <= start + 15; cell += stride) {
-                    int shift = (cell & 1) << 2;
-                    int oldLevel = before == null ? 0 : (before[cell >> 1] >>> shift) & 15;
-                    int newLevel = current == null ? 0 : (current[cell >> 1] >>> shift) & 15;
-                    if (oldLevel == newLevel)
-                        continue;
-                    if (changes == null)
-                        changes = new Int2IntOpenHashMap();
-                    changes.put(y | cell, oldLevel << 4 | newLevel);
-                }
-            }
-        }
-        return changes;
+            manager.queueClientSectionPacket(self, empty, replaced.blockLightChanges(), skyLayers);
     }
 
     @Override
@@ -433,6 +404,11 @@ public abstract class MixinChunk implements PulsarChunk, ExtendedChunk {
     @Override
     public boolean pulsar$hasSavedLightValid() {
         return this.pulsar$savedLightValid;
+    }
+
+    @Override
+    public int pulsar$getSectionsRead() {
+        return this.pulsar$sectionsRead;
     }
 
     @Override

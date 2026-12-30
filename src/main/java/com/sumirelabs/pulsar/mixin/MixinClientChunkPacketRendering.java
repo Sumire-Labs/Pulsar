@@ -9,12 +9,14 @@ import org.spongepowered.asm.mixin.injection.At;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.sumirelabs.pulsar.light.PulsarChunk;
 import com.sumirelabs.pulsar.util.WorldUtil;
 import com.sumirelabs.pulsar.world.PulsarWorld;
 
 import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.network.play.server.SPacketChunkData;
+import net.minecraft.world.chunk.Chunk;
 
 @Mixin(NetHandlerPlayClient.class)
 public abstract class MixinClientChunkPacketRendering {
@@ -36,7 +38,10 @@ public abstract class MixinClientChunkPacketRendering {
             if (bit >= 0 && bit < Integer.SIZE)
                 remaining &= ~(1 << bit);
         }
-        if (remaining != 0 || mask == 0) {
+        // Expanded World Height leaves the mask empty or uses the same bit for every 16th section.
+        final Chunk chunk = world.getChunk(packet.getChunkX(), packet.getChunkZ());
+        if (remaining != 0 || mask == 0
+            || Integer.bitCount(mask) != ((PulsarChunk) chunk).pulsar$getSectionsRead()) {
             original.call(world, x1, y1, z1, x2, y2, z2);
             return;
         }

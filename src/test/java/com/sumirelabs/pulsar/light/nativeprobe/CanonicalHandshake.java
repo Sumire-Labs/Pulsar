@@ -6,6 +6,7 @@ package com.sumirelabs.pulsar.light.nativeprobe;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Set;
 
@@ -52,6 +53,8 @@ final class CanonicalHandshake implements AutoCloseable {
     static final class ScalarWorld extends WorldClient implements PulsarWorld {
 
         WorldLightManager manager;
+        /** Sections marked to be drawn again, without the ones that a range only touches. */
+        BitSet drawn;
         private ScalarWorld() {
             super(null, null, 0, null, null);
         }
@@ -71,6 +74,11 @@ final class CanonicalHandshake implements AutoCloseable {
         public void pulsar$flushLightUpdates() {}
         public void pulsar$shutdown() {
             manager.shutdown();
+        }
+        @Override
+        public void markBlockRangeForRenderUpdate(int x1, int y1, int z1, int x2, int y2, int z2) {
+            if (drawn != null)
+                drawn.set(y1 >> 4, (y2 >> 4) + 1);
         }
 
     }
@@ -178,7 +186,7 @@ final class CanonicalHandshake implements AutoCloseable {
         MinecraftForge.EVENT_BUS.post(new TickEvent.ServerTickEvent(TickEvent.Phase.END));
     }
 
-    void receive(SPacketChunkData sent) throws java.io.IOException {
+    void receive(SPacketChunkData sent) throws Exception {
         PacketBuffer bytes = new PacketBuffer(Unpooled.buffer());
         try {
             sent.writePacketData(bytes);
@@ -186,6 +194,11 @@ final class CanonicalHandshake implements AutoCloseable {
             incoming.readPacketData(bytes);
             if (bytes.isReadable())
                 throw new AssertionError("Canonical packet left unread bytes");
+            PacketLightProbe.sectionsInData = incoming.getExtractedSize();
+            // The mask of a tall world can have one bit for several sections.
+            if (PacketLightProbe.SECTIONS_IN_DATA)
+                setField(incoming, SPacketChunkData.class, "availableSections",
+                    Integer.lowestOneBit(incoming.getExtractedSize()));
             incoming.processPacket(handler);
         } finally {
             bytes.release();

@@ -5,6 +5,7 @@
 package com.sumirelabs.pulsar.light.nativeprobe;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -30,6 +31,7 @@ import net.minecraft.network.EnumPacketDirection;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.network.Packet;
+import net.minecraft.network.PacketBuffer;
 import net.minecraft.network.play.server.SPacketChunkData;
 import net.minecraft.server.dedicated.DedicatedPlayerList;
 import net.minecraft.server.dedicated.DedicatedServer;
@@ -47,6 +49,10 @@ import net.minecraftforge.fml.common.Loader;
 public final class PacketLightProbe {
 
     private static final List<Boolean> FORWARDED_CHUNK_PACKETS = new ArrayList<>();
+    /** A height mod names the sections of a packet in its data instead of the packet's own mask. */
+    static final boolean SECTIONS_IN_DATA = Boolean.getBoolean("pulsar.sectionsInData");
+    /** What that mod finds there. */
+    public static int sectionsInData;
 
     private static final class ClientWorld extends WorldServer implements PulsarWorld, ExtendedWorld {
 
@@ -115,8 +121,7 @@ public final class PacketLightProbe {
                             "Packet lost the absent light-only section: sky=" + sky + " mask=" + mask);
                     }
                     Chunk received = new Chunk(world, -7, 11);
-                    var buffer = packet.getReadBuffer();
-                    received.read(buffer, packet.getExtractedSize(), packet.isFullChunk());
+                    var buffer = receive(received, packet);
                     if ((mask & 1) != 0 && (received.getBlockStorageArray()[0] == null
                         || received.getBlockStorageArray()[0].get(0, 0, 0).getBlock() != Blocks.STONE)) {
                         throw new AssertionError("Packet ignored Sponge's captured storage array");
@@ -300,8 +305,14 @@ public final class PacketLightProbe {
             for (SPacketChunkData packet : connection.packets) {
                 if (packet.isFullChunk())
                     throw new AssertionError("Canonical correction reset the client's chunk lifecycle");
+                client.drawn = new BitSet();
                 handshake.receive(packet);
+                long sections = SECTIONS_IN_DATA ? 0x1ffff : packet.getExtractedSize();
+                if (!client.drawn.equals(BitSet.valueOf(new long[]{sections})))
+                    throw new AssertionError("A packet with sections " + BitSet.valueOf(new long[]{
+                        packet.getExtractedSize()}) + " had the client draw " + client.drawn);
             }
+            client.drawn = null;
             drain(client.manager);
             assertLight(target, 8, 64, 8, 12);
             // A restored chunk reports ready before its explicit edge batch has run.
@@ -555,8 +566,11 @@ public final class PacketLightProbe {
             throw new AssertionError("Block light at " + pos + ": " + actual + " != " + expected);
     }
 
-    static void receive(Chunk target, SPacketChunkData packet) {
-        target.read(packet.getReadBuffer(), packet.getExtractedSize(), packet.isFullChunk());
+    static PacketBuffer receive(Chunk target, SPacketChunkData packet) {
+        sectionsInData = packet.getExtractedSize();
+        var data = packet.getReadBuffer();
+        target.read(data, SECTIONS_IN_DATA && !packet.isFullChunk() ? 0 : sectionsInData, packet.isFullChunk());
+        return data;
     }
 
     private static void drain(WorldLightManager manager) {

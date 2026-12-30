@@ -269,12 +269,6 @@ public final class WorldHeightContext {
             : this.packetBitBySection[logicalIndex];
     }
 
-    /** Whether a chunk-packet mask selects a world section. */
-    public boolean packetIncludes(final int packetMask, final int sectionY) {
-        final int bit = this.getPacketBit(sectionY);
-        return bit >= 0 && bit < Integer.SIZE && (packetMask & (1 << bit)) != 0;
-    }
-
     /** Storage slots of the sections a chunk-packet mask selects. {@code -1} stays {@code -1}. */
     public int packetMaskToStorageMask(final int packetMask) {
         return this.packetBitBySection == null || packetMask == -1

@@ -228,6 +228,8 @@ final class SkyPacketProbe {
             }
             if (mask != 0) {
                 PacketLightProbe.receive(copy, new SPacketChunkData(chunk, mask));
+                // A packet without sections changes no light.
+                PacketLightProbe.receive(copy, new SPacketChunkData(chunk, 0));
                 for (int y = 0; y < 16; y++)
                     if ((mask & 1 << y) != 0)
                         client.markBlockRangeForRenderUpdate(chunk.x << 4, y << 4, chunk.z << 4, chunk.x << 4 | 15,

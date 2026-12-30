@@ -4,5 +4,6 @@
   "compatibilityLevel": "JAVA_8",
   "package": "com.sumirelabs.pulsar.mixin",
   "mixins": ["MixinChunk", "MixinSPacketChunkData", "MixinPlayerChunkMapEntry", "MixinWorldServer"],
+  "client": ["MixinClientChunkPacketRendering"],
   "injectors": {"defaultRequire": 1}
 }

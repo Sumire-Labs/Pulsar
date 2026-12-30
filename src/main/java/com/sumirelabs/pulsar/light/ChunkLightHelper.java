@@ -5,7 +5,6 @@
 package com.sumirelabs.pulsar.light;
 
 import java.util.Arrays;
-import java.util.BitSet;
 
 import com.sumirelabs.pulsar.util.WorldHeightContext;
 
@@ -93,19 +92,19 @@ public final class ChunkLightHelper {
      */
     public static void wrapVanillaSky(final WorldHeightContext heightContext, final SWMRNibbleArray[] sky,
         final ExtendedBlockStorage[] storageArrays) {
-        wrapVanillaSky(heightContext, sky, storageArrays, -1);
+        wrapVanillaSky(heightContext, sky, storageArrays, null);
     }
 
     /**
-     * Wraps only the sections of a packet, or all with a mask of -1. The others keep their nibbles: one that is
+     * Wraps only the sections that a packet replaced, or all with null. The others keep their nibbles: one that is
      * unset shows the light of the section above, while its vanilla bytes still hold what it had long ago.
      */
     public static void wrapVanillaSky(final WorldHeightContext heightContext, final SWMRNibbleArray[] sky,
-        final ExtendedBlockStorage[] storageArrays, final int packetMask) {
+        final ExtendedBlockStorage[] storageArrays, final ReplacedSections replaced) {
         final int minLight = heightContext.getMinLightSection();
         for (int i = 0; i < sky.length; ++i) {
             final int sectionY = i + minLight;
-            if (packetMask != -1 && !heightContext.packetIncludes(packetMask, sectionY))
+            if (replaced != null && !replaced.contains(sectionY))
                 continue;
             final int storageIndex = heightContext.getStorageIndex(sectionY);
             if (storageIndex < 0 || storageIndex >= storageArrays.length || storageArrays[storageIndex] == null)
@@ -118,37 +117,21 @@ public final class ChunkLightHelper {
     }
 
     /**
-     * Readies a client chunk's sky light for a packet that replaces some of its sections. An unset section shows the
-     * light of the one above it. Where that one is replaced, the section gets this light as its own, so that it
-     * keeps what the rest of the chunk was lit with.
-     *
-     * @return heights above the world's bottom of the cell layers where replaced and other sections meet
+     * Gives a client section that is unset the light that it shows, which comes from the section above, as its own. It
+     * keeps this light when a packet replaces the one above.
      */
-    public static BitSet beforeSkyPacket(final WorldHeightContext heightContext, final SWMRNibbleArray[] sky,
-        final ExtendedBlockStorage[] storageArrays, final int packetMask) {
-        final BitSet layers = new BitSet();
-        for (int y = heightContext.getMinSection(); y < heightContext.getMaxSection(); ++y) {
-            final boolean replaced = heightContext.packetIncludes(packetMask, y);
-            if (replaced == heightContext.packetIncludes(packetMask, y + 1))
-                continue;
-            final int top = (y - heightContext.getMinSection()) << 4 | 15;
-            layers.set(top, top + 2);
-            if (replaced)
-                continue;
-            final int index = heightContext.getLightSectionIndex(y);
-            if (sky[index] != null && !sky[index].isNullNibbleVisible())
-                continue;
-            final int storageIndex = heightContext.getStorageIndex(y);
-            final ExtendedBlockStorage storage = storageIndex < storageArrays.length
-                ? storageArrays[storageIndex]
-                : null;
-            final byte[] light = storage == null || storage.getSkyLight() == null
-                ? new byte[SWMRNibbleArray.ARRAY_SIZE]
-                : storage.getSkyLight().getData();
-            copyVisibleSky(heightContext, sky, y, light);
-            sky[index] = new SWMRNibbleArray(light);
-        }
-        return layers;
+    static void keepShownSky(final WorldHeightContext heightContext, final SWMRNibbleArray[] sky,
+        final ExtendedBlockStorage[] storageArrays, final int sectionY) {
+        final int index = heightContext.getLightSectionIndex(sectionY);
+        if (sky[index] != null && !sky[index].isNullNibbleVisible())
+            return;
+        final int storageIndex = heightContext.getStorageIndex(sectionY);
+        final ExtendedBlockStorage storage = storageIndex < storageArrays.length ? storageArrays[storageIndex] : null;
+        final byte[] light = storage == null || storage.getSkyLight() == null
+            ? new byte[SWMRNibbleArray.ARRAY_SIZE]
+            : storage.getSkyLight().getData();
+        copyVisibleSky(heightContext, sky, sectionY, light);
+        sky[index] = new SWMRNibbleArray(light);
     }
 
     /**

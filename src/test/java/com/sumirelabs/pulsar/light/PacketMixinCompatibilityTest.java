@@ -27,7 +27,7 @@ class PacketMixinCompatibilityTest {
         Path config = directory.resolve("packet-mixins.jar");
         try (var jar = new JarOutputStream(Files.newOutputStream(config))) {
             for (String resource : List.of("pulsar-packet-test.mixins.json", "pulsar-sponge-packet-test.mixins.json",
-                "pulsar-overwritten-chunk-update-test.mixins.json")) {
+                "pulsar-overwritten-chunk-update-test.mixins.json", "pulsar-sections-in-data-test.mixins.json")) {
                 try (var input = getClass().getResourceAsStream("/" + resource)) {
                     assertNotNull(input);
                     jar.putNextEntry(new JarEntry(resource));
@@ -36,14 +36,15 @@ class PacketMixinCompatibilityTest {
                 }
             }
         }
-        for (String mode : List.of("vanilla", "sponge-first", "sponge-last", "overwritten-update")) {
+        for (String mode : List.of("vanilla", "sponge-first", "sponge-last", "overwritten-update",
+            "sections-in-data")) {
             boolean sponge = mode.startsWith("sponge-");
-            boolean overwritten = mode.equals("overwritten-update");
+            boolean overwritten = mode.equals("overwritten-update"), sectionsInData = mode.equals("sections-in-data");
             Path log = directory.resolve(mode + ".log");
             var command = List.of(
                 "-Dfoundation.loadsall=true", "-Dissue24.packet=true", "-Dissue24.sponge=" + sponge,
                 "-Dissue24.spongeFirst=" + mode.equals("sponge-first"),
-                "-Dpulsar.overwrittenChunkUpdate=" + overwritten,
+                "-Dpulsar.overwrittenChunkUpdate=" + overwritten, "-Dpulsar.sectionsInData=" + sectionsInData,
                 "-Djdk.net.unixdomain.tmpdir=" + directory.toAbsolutePath(), "-cp",
                 config + System.getProperty("path.separator") + ProbeJvm.classpath("classpath"),
                 com.sumirelabs.pulsar.test.ProbeJvm.LAUNCHER, "--gameDir", directory.toString(),
@@ -61,7 +62,7 @@ class PacketMixinCompatibilityTest {
             assertTrue(output.contains("PACKET_LIGHT_PASS cases=12 sponge=" + sponge), output);
             assertTrue(output.contains("PACKET_SCALAR_SEAMS_PASS cases=2"), output);
             assertTrue(output.contains("BLOCK_EVENT_ORDER_PASS"), output);
-            if (mode.equals("vanilla")) {
+            if (mode.equals("vanilla") || sectionsInData) {
                 assertTrue(output.contains("CANONICAL_HANDSHAKE_PASS"), output);
                 assertTrue(output.contains("CANONICAL_INITIAL_SYNC_PASS coordinates=49 packets=2"), output);
                 assertTrue(output.contains("SKY_PACKET_PASS"), output);

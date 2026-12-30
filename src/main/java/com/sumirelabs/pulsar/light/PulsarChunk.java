@@ -56,6 +56,9 @@ public interface PulsarChunk extends ExtendedChunk {
 
     boolean pulsar$hasSavedLightValid();
 
+    /** How many sections the last packet brought. With a height mod these can be more than the packet's mask names. */
+    int pulsar$getSectionsRead();
+
     // Block light
     SWMRNibbleArray[] pulsar$getBlockNibbles();
 
