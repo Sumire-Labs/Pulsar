@@ -36,6 +36,7 @@ import git.jbredwards.fluidlogged_api.api.capability.IFluidStateCapability;
 import git.jbredwards.fluidlogged_api.api.util.FluidState;
 import git.jbredwards.fluidlogged_api.mod.asm.iface.IHardcodedCapability;
 import git.jbredwards.fluidlogged_api.mod.common.capability.FluidStateCapabilityVanilla;
+import roidrole.expandedheight.fluidlogged.HeightOffsetFluidStateContainer;
 
 /** Production Mixins, engines and sample managers on a chunk of sections -4..19 that holds stored fluids. */
 public final class ExtendedFluidLightProbe {
@@ -90,10 +91,13 @@ public final class ExtendedFluidLightProbe {
     private static final class FluidChunk extends Chunk implements IHardcodedCapability {
 
         final ExtendedBlockStorage[] sections = new ExtendedBlockStorage[HEIGHT.getTotalSections()];
-        final IFluidStateCapability fluids = new FluidStateCapabilityVanilla(CHUNK_X, CHUNK_Z);
+        final IFluidStateCapability fluids;
         int lookups;
-        FluidChunk() {
+        FluidChunk(boolean stacked) {
             super(null, CHUNK_X, CHUNK_Z);
+            fluids = stacked
+                ? HeightOffsetFluidStateContainer.stack(CHUNK_X, CHUNK_Z, -256, 3)
+                : new FluidStateCapabilityVanilla(CHUNK_X, CHUNK_Z);
         }
         @Override
         public ExtendedBlockStorage[] getBlockStorageArray() {
@@ -142,14 +146,16 @@ public final class ExtendedFluidLightProbe {
         check(FluidLightBridge.LOADED, "Fluidlogged API is not present");
         BlockLightColors.defaults();
         BlockLightColors.freeze();
-        enginesFindStoredFluids();
-        loadsSampleOnlyPositionalCells();
+        for (boolean stacked : new boolean[]{false, true}) {
+            enginesFindStoredFluids(stacked);
+            loadsSampleOnlyPositionalCells(stacked);
+        }
         System.out.println("EXTENDED_FLUID_PASS");
     }
 
     /** Every palette is dark, so an engine searches a section only because it may hold a stored fluid. */
-    private static void enginesFindStoredFluids() throws Exception {
-        var chunk = new FluidChunk();
+    private static void enginesFindStoredFluids(boolean stacked) throws Exception {
+        var chunk = new FluidChunk(stacked);
         for (int sectionY = HEIGHT.getMinSection(); sectionY <= HEIGHT.getMaxSection(); sectionY++)
             chunk.stone(sectionY, 4096);
         var state = Blocks.GLOWSTONE.getDefaultState();
@@ -184,11 +190,11 @@ public final class ExtendedFluidLightProbe {
         check(sources >= 4, "Fixture lost its sources");
     }
 
-    private static void loadsSampleOnlyPositionalCells() throws Exception {
+    private static void loadsSampleOnlyPositionalCells(boolean stacked) throws Exception {
         var lamp = new Lamp();
         var state = lamp.getDefaultState();
         Block.BLOCK_STATE_IDS.put(state, 100000);
-        var chunk = new FluidChunk();
+        var chunk = new FluidChunk(stacked);
         for (int sectionY : new int[]{-4, 4, 19}) {
             var section = chunk.stone(sectionY, 2048);
             section.set(3, 5, 4, state);

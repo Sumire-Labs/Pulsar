@@ -26,26 +26,24 @@ final class FluidLightPositions {
 
     }
 
+    /** Expanded World Height stacks one of these for every 256 blocks. It only adds the missing part to a read Y. */
+    private static final String STACKED = "roidrole.expandedheight.fluidlogged.HeightOffsetFluidStateContainer";
+
     /**
-     * The container holding every section of the range, or {@code null} when its index cannot be trusted. Only
-     * the vanilla implementation's serialized positions are known to enumerate every stored fluid. It packs Y
-     * into eight bits, so at extended heights cells 256 blocks apart share one entry. Fluidlogged's own lookups
-     * share it as well, which makes the index complete at any height.
+     * The container of a section, or {@code null} when its index cannot be trusted. Only the vanilla
+     * implementation's serialized positions are known to enumerate every stored fluid. It packs Y into eight bits,
+     * so at extended heights cells 256 blocks apart share one entry. Fluidlogged's own lookups share it as well,
+     * which makes the index complete at any height.
      */
-    private static IFluidStateContainer indexed(final IFluidStateCapability capability,
-        final int minSection, final int maxSection) {
-        if (capability.getClass() != FluidStateCapabilityVanilla.class)
+    private static IFluidStateContainer indexed(final IFluidStateCapability capability, final int sectionY) {
+        final int minY = sectionY << 4, maxY = minY + 15;
+        final IFluidStateContainer container = capability.getContainer(minY);
+        if (container == null || !(container == capability
+            ? container.getClass() == FluidStateCapabilityVanilla.class
+            : STACKED.equals(container.getClass().getName())))
             return null;
-        final IFluidStateContainer shared = capability.getContainer(minSection << 4);
-        if (shared != capability)
-            return null;
-        for (int sectionY = minSection; sectionY <= maxSection; sectionY++) {
-            final int minY = sectionY << 4, maxY = minY + 15;
-            if (capability.getContainer(minY) != shared || (char) shared.serializeY(minY) != (char) (minY << 8)
-                || (char) shared.serializeY(maxY) != (char) (maxY << 8))
-                return null;
-        }
-        return shared;
+        return (char) container.serializeY(minY) == (char) (minY << 8)
+            && (char) container.serializeY(maxY) == (char) (maxY << 8) ? container : null;
     }
 
     /**
@@ -57,25 +55,30 @@ final class FluidLightPositions {
         if (capability == null)
             return new int[0];
         try {
-            final IFluidStateContainer container = indexed(capability, minSection, maxSection);
-            if (container == null)
-                return null;
-            final int lowestY = minSection << 4, highestY = (maxSection << 4) + 15;
             int[] positions = new int[16];
             int count = 0;
-            for (final char position : container.getSerializedPositions()) {
-                if (!container.hasFluidState(position))
-                    continue;
-                final FluidState fluid = container.getFluidState(position, FluidState.EMPTY);
-                if (fluid.isEmpty())
-                    continue;
-                final int x = container.deserializeX(position) & 15;
-                final int z = container.deserializeZ(position) & 15;
-                // Every Y of the range whose lookups read this entry.
-                for (int y = lowestY + ((position >> 8) - lowestY & 255); y <= highestY; y += 256) {
-                    if (count == positions.length)
-                        positions = Arrays.copyOf(positions, positions.length << 1);
-                    positions[count++] = (y << 8) | (z << 4) | x;
+            for (int first = minSection, last; first <= maxSection; first = last + 1) {
+                final IFluidStateContainer container = indexed(capability, first);
+                if (container == null)
+                    return null;
+                last = first;
+                while (last < maxSection && indexed(capability, last + 1) == container)
+                    last++;
+                final int lowestY = first << 4, highestY = (last << 4) + 15;
+                for (final char position : container.getSerializedPositions()) {
+                    if (!container.hasFluidState(position))
+                        continue;
+                    final FluidState fluid = container.getFluidState(position, FluidState.EMPTY);
+                    if (fluid.isEmpty())
+                        continue;
+                    final int x = container.deserializeX(position) & 15;
+                    final int z = container.deserializeZ(position) & 15;
+                    // Every Y of the container's sections whose lookups read this entry.
+                    for (int y = lowestY + ((position >> 8) - lowestY & 255); y <= highestY; y += 256) {
+                        if (count == positions.length)
+                            positions = Arrays.copyOf(positions, positions.length << 1);
+                        positions[count++] = (y << 8) | (z << 4) | x;
+                    }
                 }
             }
             return count == positions.length ? positions : Arrays.copyOf(positions, count);
@@ -90,17 +93,25 @@ final class FluidLightPositions {
     static int sourceScanSections(final IFluidStateCapability capability, final int minSection, final int maxSection) {
         if (capability == null)
             return 0;
-        final IFluidStateContainer shared = indexed(capability, minSection, maxSection);
-        if (shared == null)
-            return -1;
-        if (shared.getSerializedPositions().isEmpty())
-            return 0;
-        if (shared instanceof FluidSectionHint hint && HintVersion.SUPPORTED) {
-            int mask = hint.pulsar$fluidSections();
-            if (mask != 0)
-                return mask;
+        int found = 0;
+        IFluidStateContainer previous = null;
+        for (int sectionY = minSection; sectionY <= maxSection; sectionY++) {
+            final IFluidStateContainer container = indexed(capability, sectionY);
+            if (container == null)
+                return -1;
+            if (container == previous)
+                continue;
+            previous = container;
+            if (container.getSerializedPositions().isEmpty())
+                continue;
+            final int mask = container instanceof FluidSectionHint hint && HintVersion.SUPPORTED
+                ? hint.pulsar$fluidSections()
+                : 0;
+            if (mask == 0)
+                return -1;
+            found |= mask;
         }
-        return -1;
+        return found;
     }
 
 }

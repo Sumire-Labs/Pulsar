@@ -19,6 +19,7 @@ import git.jbredwards.fluidlogged_api.mod.common.capability.FluidStateCapability
 import it.unimi.dsi.fastutil.chars.CharOpenHashSet;
 import it.unimi.dsi.fastutil.chars.CharSet;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import roidrole.expandedheight.fluidlogged.HeightOffsetFluidStateContainer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -124,19 +125,39 @@ class FluidLightBridgeTest {
         // The container packs Y into eight bits, so for example -60 and 196 are one entry.
         for (final int y : new int[]{-64, -60, -1, 0, 40, 130, 255, 256, 319})
             capability.setFluidState((chunkX << 4) + (y & 7), y, (chunkZ << 4) + 5, new TestFluidState());
-        for (final int[] sections : new int[][]{{-4, 19}, {0, 15}, {-1, -1}, {16, 16}, {-32, 40}}) {
-            final IntArrayList readable = new IntArrayList();
-            for (int y = sections[0] << 4; y < (sections[1] + 1) << 4; y++)
-                for (int z = 0; z < 16; z++)
-                    for (int x = 0; x < 16; x++)
-                        if (!capability.getContainer(y).getFluidState(
-                            (chunkX << 4) + x, y, (chunkZ << 4) + z, FluidState.EMPTY).isEmpty())
-                            readable.add((y << 8) | (z << 4) | x);
-            final int[] positions = FluidLightPositions.enumerate(capability, sections[0], sections[1]);
-            Arrays.sort(positions);
-            assertArrayEquals(readable.toIntArray(), positions);
-            assertNotEquals(0, FluidLightPositions.sourceScanSections(capability, sections[0], sections[1]));
-        }
+        for (final int[] sections : new int[][]{{-4, 19}, {0, 15}, {-1, -1}, {16, 16}, {-32, 40}})
+            assertListsEveryFluid(capability, chunkX, chunkZ, sections[0], sections[1]);
+    }
+
+    @Test
+    void stackedContainersEachListTheirOwnFluids() {
+        final int chunkX = 4;
+        final int chunkZ = -7;
+        final IFluidStateCapability capability = HeightOffsetFluidStateContainer.stack(chunkX, chunkZ, 0, 4);
+        assertArrayEquals(new int[0], FluidLightPositions.enumerate(capability, 0, 63));
+        assertEquals(0, FluidLightPositions.sourceScanSections(capability, 0, 63));
+
+        for (final int y : new int[]{0, 40, 255, 256, 700, 1023})
+            capability.getContainer(y).setFluidState((chunkX << 4) + (y & 7), y, (chunkZ << 4) + 5,
+                new TestFluidState());
+        for (final int[] sections : new int[][]{{0, 63}, {0, 15}, {16, 16}, {15, 43}})
+            assertListsEveryFluid(capability, chunkX, chunkZ, sections[0], sections[1]);
+        assertArrayEquals(new int[0], FluidLightPositions.enumerate(capability, 17, 42));
+    }
+
+    private static void assertListsEveryFluid(final IFluidStateCapability capability, final int chunkX,
+        final int chunkZ, final int minSection, final int maxSection) {
+        final IntArrayList readable = new IntArrayList();
+        for (int y = minSection << 4; y < (maxSection + 1) << 4; y++)
+            for (int z = 0; z < 16; z++)
+                for (int x = 0; x < 16; x++)
+                    if (!capability.getContainer(y).getFluidState(
+                        (chunkX << 4) + x, y, (chunkZ << 4) + z, FluidState.EMPTY).isEmpty())
+                        readable.add((y << 8) | (z << 4) | x);
+        final int[] positions = FluidLightPositions.enumerate(capability, minSection, maxSection);
+        Arrays.sort(positions);
+        assertArrayEquals(readable.toIntArray(), positions);
+        assertNotEquals(0, FluidLightPositions.sourceScanSections(capability, minSection, maxSection));
     }
 
 }
