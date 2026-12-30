@@ -4,8 +4,6 @@
 
 package com.sumirelabs.pulsar.util;
 
-import com.sumirelabs.pulsar.compat.CaveBiomesHeightBridge;
-import com.sumirelabs.pulsar.compat.CavesCliffsHeightBridge;
 import com.sumirelabs.pulsar.compat.DepthsUpdateBridge;
 
 import net.minecraft.world.World;
@@ -13,27 +11,17 @@ import net.minecraft.world.World;
 /**
  * Resolves immutable lighting bounds for a world.
  *
- * <p>Height mods with their own section layout are asked first: CaveBiomesAPI,
- * Caves &amp; Cliffs API (Depths Update 0.1.13 and later), then the Depths Update
- * API of a12 and its forks. Anything else, such as Expanded World Height, is
- * read from {@code World.getHeight()} with sections stored upward from Y=0.
+ * <p>Other mods rewrite this method to add their own height, so it stays this small. Caves &amp; Cliffs Backport puts
+ * its height in front of both returns and does nothing if there is a third one. Farmer's Future Delight replaces the
+ * whole body and passes the worlds that it does not extend to {@link DepthsUpdateBridge}.
  */
 public final class WorldUtil {
 
     private WorldUtil() {}
 
     public static WorldHeightContext getHeightContext(final World world) {
-        if (CaveBiomesHeightBridge.LOADED) {
-            final WorldHeightContext caveBiomesHeight = CaveBiomesHeightBridge.getHeightContext(world);
-            if (caveBiomesHeight != null) {
-                return caveBiomesHeight;
-            }
-        }
-        if (CavesCliffsHeightBridge.LOADED) {
-            final WorldHeightContext cavesCliffsHeight = CavesCliffsHeightBridge.getHeightContext(world);
-            if (cavesCliffsHeight != null) {
-                return cavesCliffsHeight;
-            }
+        if (world == null || world.provider == null) {
+            return WorldHeightContext.VANILLA;
         }
         return DepthsUpdateBridge.getHeightContext(world);
     }

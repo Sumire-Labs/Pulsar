@@ -46,7 +46,7 @@ Choose between a conventional, non-colored SCALAR mode like Starlight and a full
 - SpongeForge: Includes compatibility support for asynchronous lighting.
 - Fluidlogged API: Accounts for the opacity and light emission of fluids stored inside blocks.
 - CBMultipart: Standard microblocks inherit their materials' light source colors. Custom parts retain neutral emission unless handled by a dedicated integration.
-- Height extensions: Follows the section layout of Depths Update (including forks such as Depths Update Lite), Caves & Cliffs API (bundled with Depths Update 0.1.13 and required by 0.2.0 and later, in either section order) and CaveBiomesAPI, including negative Y. Other height mods, such as Expanded World Height, work when the world starts at Y=0 with sections stored upward: Pulsar reads `World.getHeight()` there. The height mod supplies extended chunk storage and client synchronization.
+- Height extensions: Follows the section layout of Depths Update (including forks such as Depths Update Lite), Caves & Cliffs API (bundled with Depths Update 0.1.13 and required by 0.2.0 and later, in either section order) and CaveBiomesAPI, including negative Y. Other height mods, such as Expanded World Height, work when the world starts at Y=0 with sections stored upward: Pulsar reads `World.getHeight()` there. Caves & Cliffs Backport sets its world height in Pulsar by itself. The height mod supplies extended chunk storage and client synchronization.
 - Thaumcraft: Adds smooth lighting to crystals.
 - Celeritas: Supports its rendering pipeline.
 - Demonica Shader: Tested and confirmed working with Complementary Reimagined.

@@ -63,11 +63,28 @@ public final class DepthsUpdateBridge {
         }
     }
 
+    /**
+     * Height of any world. Height mods with their own section layout are asked first: CaveBiomesAPI, Caves &amp;
+     * Cliffs API (Depths Update 0.1.13 and later), then the API described above. Anything else, such as Expanded
+     * World Height, is read from {@code World.getHeight()} with sections stored upward from Y=0.
+     */
     public static WorldHeightContext getHeightContext(final World world) {
         if (world == null || world.provider == null) {
             return WorldHeightContext.VANILLA;
         }
 
+        if (CaveBiomesHeightBridge.LOADED) {
+            final WorldHeightContext caveBiomesHeight = CaveBiomesHeightBridge.getHeightContext(world);
+            if (caveBiomesHeight != null) {
+                return caveBiomesHeight;
+            }
+        }
+        if (CavesCliffsHeightBridge.LOADED) {
+            final WorldHeightContext cavesCliffsHeight = CavesCliffsHeightBridge.getHeightContext(world);
+            if (cavesCliffsHeight != null) {
+                return cavesCliffsHeight;
+            }
+        }
         if (!LOADED) {
             int height = world.getHeight();
             if (height == 256)
