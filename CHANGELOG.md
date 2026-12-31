@@ -5,6 +5,23 @@ All notable changes to Pulsar are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.6-beta] - 2026-12-30
+
+### Bug Fixes
+
+- **compat**: Light Caves & Cliffs Backport worlds below Y=0 again ([`da938f0`](https://github.com/Sumire-Labs/Pulsar/commit/da938f08526d7d03fd4da3d5b9953e843f2148f7))
+- **compat**: Correct client light with Expanded World Height ([`0b4cc57`](https://github.com/Sumire-Labs/Pulsar/commit/0b4cc5736e93be880ddf74c835e019a9f349bcc5))
+- **light**: Correct block light around large changes on SCALAR clients ([`02d5ace`](https://github.com/Sumire-Labs/Pulsar/commit/02d5ace9e0248aff37e5e4e01c42615326c5789d))
+
+### Performance
+
+- **dynamic**: Reuse light colors between frames ([`c712272`](https://github.com/Sumire-Labs/Pulsar/commit/c71227232663ace9fb3e5c825948161424f4e323))
+- **dynamic**: Read the surroundings of XP orbs less often ([`50827ae`](https://github.com/Sumire-Labs/Pulsar/commit/50827ae51bf1ee2c2e7986f5775190fc56b51598))
+- **compat**: Load chunks faster with Expanded World Height and Fluidlogged API ([`fdd9455`](https://github.com/Sumire-Labs/Pulsar/commit/fdd94550dfc69ee2cdaabe0dff78c6ad2f3d4710))
+
+**Full Changelog**: https://github.com/Sumire-Labs/Pulsar/compare/0.8.5-beta...0.8.6-beta
+
+
 ## [0.8.5-beta] - 2026-12-28
 
 ### Bug Fixes
