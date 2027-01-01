@@ -23,7 +23,6 @@ pulsar.options.lighting_mode.SCALAR=SCALAR
 pulsar.options.lighting_mode.RGB=RGB
 pulsar.options.rgb_blend_mode=RGB Blend Mode
 pulsar.options.rgb_blend_mode.tooltip=How colored block light and sky light combine on screen. Applies immediately and only in RGB mode; gameplay brightness is unchanged.
-pulsar.options.rgb_blend_mode.LEGACY=Legacy
 pulsar.options.rgb_blend_mode.MAXIMUM=Maximum
 pulsar.options.rgb_blend_mode.ADDITIVE=Additive
 pulsar.options.rgb_blend_mode.SQUARED_WEIGHT=Squared Weight

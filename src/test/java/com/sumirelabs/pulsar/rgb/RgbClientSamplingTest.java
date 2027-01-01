@@ -73,7 +73,7 @@ class RgbClientSamplingTest {
     void interiorRetainsCanonicalAttenuationAndMaterialAlpha() throws Exception {
         put(0, 0, solid(RgbLight.pack(9, 3, 0), 12), null);
         int actual = RgbClient.tintAbgr(MATERIAL, 6.5, .5, 8.5);
-        assertEquals(RgbClient.modulateSky(MATERIAL, 9, 3, 0, 12, 0, 0, 0, 0, 1), actual);
+        assertEquals(RgbTintBlendMode.current.tintAbgr(MATERIAL, 9, 3, 0, 12, 0, 0, 0, 0, 1), actual);
         assertEquals(0x7F, actual >>> 24);
     }
     @Test
@@ -82,9 +82,9 @@ class RgbClientSamplingTest {
         put(0, -1, solid(RgbLight.pack(0, 12, 0), 15), null);
         put(-1, 0, solid(RgbLight.pack(0, 0, 7), 8), null);
         put(0, 0, solid(RgbLight.pack(3, 8, 9), 11), null);
-        assertEquals(RgbClient.modulateSky(MATERIAL, 15, 12, 9, 15, 0, 0, 0, 0, 1),
+        assertEquals(RgbTintBlendMode.current.tintAbgr(MATERIAL, 15, 12, 9, 15, 0, 0, 0, 0, 1),
             RgbClient.tintAbgr(MATERIAL, 0, .5, 0));
-        assertEquals(RgbClient.modulateSky(MATERIAL, 15, 0, 0, 15, 0, 0, 0, 0, 1),
+        assertEquals(RgbTintBlendMode.current.tintAbgr(MATERIAL, 15, 0, 0, 15, 0, 0, 0, 0, 1),
             RgbClient.tintAbgr(MATERIAL, -5.5, .5, -5.5));
     }
     @Test
@@ -113,7 +113,7 @@ class RgbClientSamplingTest {
         put(0, 0, snapshot(new int[]{0, RgbLight.pack(9, 4, 2), RgbLight.pack(3, 12, 7)}, new int[]{0, 10, 12}),
             snapshot(new int[]{0, RgbLight.pack(0, 15, 0), RgbLight.pack(0, 0, 15)}, new int[]{0, 15, 15}));
         flag("skyScale", .4f);
-        assertEquals(RgbClient.modulateSky(MATERIAL, 9, 12, 7, 12, 0, 15, 15, 15, .4f),
+        assertEquals(RgbTintBlendMode.current.tintAbgr(MATERIAL, 9, 12, 7, 12, 0, 15, 15, 15, .4f),
             RgbClient.tintAbgr(MATERIAL, 5.5, 15.5, 6.5));
     }
     @Test
@@ -121,7 +121,7 @@ class RgbClientSamplingTest {
         flag("active", false);
         flag("skyActive", true);
         put(0, 0, null, solid(RgbLight.pack(0, 15, 7), 15));
-        assertEquals(RgbClient.modulateSky(MATERIAL, 0, 0, 0, 0, 0, 15, 7, 15, 1),
+        assertEquals(RgbTintBlendMode.current.tintAbgr(MATERIAL, 0, 0, 0, 0, 0, 15, 7, 15, 1),
             RgbClient.tintAbgr(MATERIAL, 0, .5, 0));
         assertEquals(MATERIAL, RgbClient.tintAbgr(MATERIAL, -32, .5, -32));
     }
@@ -129,7 +129,7 @@ class RgbClientSamplingTest {
     void scalarSkyFallbackIncludesTheUpperSection() throws Exception {
         put(0, 0, solid(RgbLight.pack(7, 0, 0), 7), null, 4, -1, 13);
         flag("skyScale", .5f);
-        assertEquals(RgbClient.modulateSky(MATERIAL, 7, 0, 0, 7, 13, 13, 13, 13, .5f),
+        assertEquals(RgbTintBlendMode.current.tintAbgr(MATERIAL, 7, 0, 0, 7, 13, 13, 13, 13, .5f),
             RgbClient.tintAbgr(MATERIAL, 5.5, 15.5, 6.5));
     }
 

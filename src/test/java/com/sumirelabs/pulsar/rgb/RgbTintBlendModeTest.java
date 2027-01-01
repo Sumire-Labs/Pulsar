@@ -13,8 +13,6 @@ class RgbTintBlendModeTest {
     @Test
     void absorbedPrimariesStayAbsentAcrossLightLevelsAndMaterialColors() {
         for (var mode : RgbTintBlendMode.values()) {
-            if (mode == RgbTintBlendMode.LEGACY)
-                continue;
             for (int level = 1; level <= 15; level++)
                 for (int lane = 0; lane < 3; lane++) {
                     int[] rgb = new int[3];
@@ -41,8 +39,6 @@ class RgbTintBlendModeTest {
     @Test
     void dimFilteredLightNeverReintroducesAbsorbedChannels() {
         for (var mode : RgbTintBlendMode.values()) {
-            if (mode == RgbTintBlendMode.LEGACY)
-                continue;
             float[] tint = new float[3];
             mode.computeTint(7, 0, 0, 0, 0, 0, tint);
             assertTrue(tint[0] > .99f, mode.name());
@@ -76,8 +72,6 @@ class RgbTintBlendModeTest {
     void projectedMixedHuesReceiveOnlyTheReferenceTintNotAnotherBrightnessPenalty() {
         float[] tint = new float[3];
         for (var mode : RgbTintBlendMode.values()) {
-            if (mode == RgbTintBlendMode.LEGACY)
-                continue;
             for (int block = 0; block < 16; block++)
                 for (int sky = 0; sky < 16; sky++)
                     for (float scale : new float[]{0, .5f, 1}) {
@@ -93,8 +87,6 @@ class RgbTintBlendModeTest {
     @Test
     void filteredSkyBelowNightDarkeningDoesNotRemainColored() {
         for (var mode : RgbTintBlendMode.values()) {
-            if (mode == RgbTintBlendMode.LEGACY)
-                continue;
             assertEquals(0x7F123456, mode.tintAbgr(0x7F123456, 0, 0, 0, 0, 6, 0, 0, 6, 4 / 15f), mode.name());
             int filtered = mode.tintAbgr(-1, 0, 0, 0, 0, 6, 0, 0, 15, 4 / 15f);
             assertEquals(filtered & 255, filtered >>> 8 & 255, mode.name());
@@ -131,16 +123,6 @@ class RgbTintBlendModeTest {
             assertEquals(dark & 255, dark >>> 16 & 255, mode.name());
             assertEquals(-1, mode.tintAbgr(-1, 0, 0, 0, 0, 0, 0, 0, 0, 1), mode.name());
         }
-    }
-
-    @Test
-    void legacyRemainsBitExactAgainstPrototypeAcrossLightCombinations() {
-        for (int r = 0; r < 16; r++)
-            for (int g = 0; g < 16; g++)
-                for (int sky = 0; sky < 16; sky++) {
-                    assertEquals(RgbClient.modulateSky(0x73124598, r, g, 7, 15, sky, 4, 9, 15, .6f),
-                        RgbTintBlendMode.LEGACY.tintAbgr(0x73124598, r, g, 7, 15, sky, 4, 9, 15, .6f));
-                }
     }
 
     @Test

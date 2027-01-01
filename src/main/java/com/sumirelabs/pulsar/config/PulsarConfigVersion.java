@@ -45,8 +45,10 @@ public final class PulsarConfigVersion {
             final boolean enabledDynamicLights = !currentVersion && expectedVersion >= DYNAMIC_LIGHTS_ON
                 && version(config) < DYNAMIC_LIGHTS_ON && enableDynamicLights(config);
             final boolean droppedKeys = dropReplacedKeys(config);
-            final boolean migratedDynamicLights = migrateDynamicLights(config) || enabledDynamicLights || droppedKeys;
-            if (currentVersion && !migratedDynamicLights)
+            final boolean droppedBlendMode = dropLegacyBlendMode(config);
+            final boolean migrated = migrateDynamicLights(config) || enabledDynamicLights || droppedKeys
+                || droppedBlendMode;
+            if (currentVersion && !migrated)
                 return false;
             if (!currentVersion)
                 config.getCategory(Configuration.CATEGORY_GENERAL).put("configVersion",
@@ -108,6 +110,17 @@ public final class PulsarConfigVersion {
         for (String old : new String[]{"tntFlashIntervalTicks", "creeperFlashIntervalTicks"})
             dropped |= category.remove(old) != null;
         return dropped;
+    }
+
+    /**
+     * The LEGACY blend mode was removed. Forge does not start with an unknown enum value in a config, so a saved one
+     * is dropped and the setting starts at its default.
+     */
+    private static boolean dropLegacyBlendMode(final Configuration config) {
+        if (!config.hasKey(Configuration.CATEGORY_GENERAL, "rgbBlendMode"))
+            return false;
+        final var general = config.getCategory(Configuration.CATEGORY_GENERAL);
+        return "LEGACY".equals(general.get("rgbBlendMode").getString()) && general.remove("rgbBlendMode") != null;
     }
 
     private static int version(Configuration config) {

@@ -200,11 +200,13 @@ class RgbCodecTest {
     }
     @Test
     void coloredSkyAndNightUseSeparateChromaticAndCanonicalValues() {
-        int daylight = RgbClient.modulateSky(0xFFFFFFFF, 0, 0, 0, 0, 10, 0, 0, 15, 1);
-        assertTrue((daylight & 255) > (daylight >> 8 & 255));
-        assertTrue((daylight & 255) < 255);
-        assertEquals(0xFFFFFFFF, RgbClient.modulateSky(0xFFFFFFFF, 0, 0, 0, 0, 15, 15, 15, 15, 1));
-        assertEquals(0xFFFFFFFF, RgbClient.modulateSky(0xFFFFFFFF, 0, 0, 0, 0, 10, 0, 0, 15, 0));
+        for (var mode : RgbTintBlendMode.values()) {
+            int daylight = mode.tintAbgr(0xFFFFFFFF, 0, 0, 0, 0, 10, 0, 0, 15, 1);
+            assertTrue((daylight & 255) > (daylight >> 8 & 255), mode.name());
+            assertTrue((daylight & 255) < 255, mode.name());
+            assertEquals(0xFFFFFFFF, mode.tintAbgr(0xFFFFFFFF, 0, 0, 0, 0, 15, 15, 15, 15, 1), mode.name());
+            assertEquals(0xFFFFFFFF, mode.tintAbgr(0xFFFFFFFF, 0, 0, 0, 0, 10, 0, 0, 15, 0), mode.name());
+        }
     }
     @Test
     void skySnapshotResolvesAbsentSectionShadowsAndOwnsWorkerBytes() {
@@ -272,11 +274,12 @@ class RgbCodecTest {
     }
     @Test
     void filteredLightIsNotRenormalizedToUnfilteredBrightness() {
-        int filtered = RgbClient.modulate(0xFFFFFFFF, 5, 0, 0, 0, 15);
-        int original = RgbClient.modulate(0xFFFFFFFF, 15, 0, 0, 0, 15);
-        assertTrue((filtered & 255) < (original & 255));
-        assertEquals(0xFF, filtered >>> 24);
-        assertEquals(0xFF123456, RgbClient.modulate(0xFF123456, 15, 15, 15, 0, 15));
+        for (var mode : RgbTintBlendMode.values()) {
+            int filtered = mode.tintAbgr(0xFFFFFFFF, 5, 0, 0, 15, 0, 0, 0, 0, 1);
+            int original = mode.tintAbgr(0xFFFFFFFF, 15, 0, 0, 15, 0, 0, 0, 0, 1);
+            assertTrue((filtered & 255) < (original & 255), mode.name());
+            assertEquals(0xFF, filtered >>> 24, mode.name());
+        }
     }
     @Test
     void canonicalLightIsIndependentAndPartOfPublicationEquality() {
@@ -334,12 +337,14 @@ class RgbCodecTest {
     }
     @Test
     void whitePreservesVertexColorAndSkylightDesaturatesColor() {
-        assertEquals(0xFF123456, RgbClient.modulate(0xFF123456, 15, 15, 15, 0));
-        int red = RgbClient.modulate(0xFFFFFFFF, 15, 0, 0, 0);
-        int daylight = RgbClient.modulate(0xFFFFFFFF, 15, 0, 0, 15);
-        assertEquals(255, red & 255);
-        assertTrue((red >> 8 & 255) < (daylight >> 8 & 255));
-        assertEquals(255, red >>> 24);
+        for (var mode : RgbTintBlendMode.values()) {
+            assertEquals(0xFF123456, mode.tintAbgr(0xFF123456, 15, 15, 15, 15, 0, 0, 0, 0, 1), mode.name());
+            int red = mode.tintAbgr(0xFFFFFFFF, 15, 0, 0, 15, 0, 0, 0, 0, 1);
+            int daylight = mode.tintAbgr(0xFFFFFFFF, 15, 0, 0, 15, 15, 15, 15, 15, 1);
+            assertEquals(255, red & 255, mode.name());
+            assertTrue((red >> 8 & 255) < (daylight >> 8 & 255), mode.name());
+            assertEquals(255, red >>> 24, mode.name());
+        }
     }
     @Test
     void componentsAndScaling() {

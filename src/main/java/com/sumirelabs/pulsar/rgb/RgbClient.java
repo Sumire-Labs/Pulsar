@@ -325,9 +325,7 @@ public final class RgbClient {
         }
         VIEWS.put(key, new View(chunk, rgb, skyRgb, copy));
     }
-    /** Prototype vertex modulation retains vanilla AO and the scalar lightmap.
-     * Sky and a small ambient term desaturate color; it is not shader-level RGB lightmaps.
-     */
+    /** Tints a vertex color with the selected blend mode. Vanilla AO and the lightmap still set its brightness. */
     public static int tintAbgr(int color, double x, double y, double z) {
         return tintAbgr(color, x, y, z, null);
     }
@@ -444,25 +442,6 @@ public final class RgbClient {
         if (frameSlot != RgbFrameTints.NONE)
             RgbFrameTints.put(frameSlot, bx, by, bz, tint);
         return tint;
-    }
-    public static int modulate(int color, int r, int g, int b, float sky) {
-        return modulate(color, r, g, b, sky, Math.max(r, Math.max(g, b)));
-    }
-    public static int modulateSky(int color, int r, int g, int b, int canonical,
-        int sr, int sg, int sb, int skyCanonical, float skyScale) {
-        float red = r + sr * skyScale, green = g + sg * skyScale, blue = b + sb * skyScale;
-        float max = .6f + Math.max(canonical + skyCanonical * skyScale, Math.max(red, Math.max(green, blue)));
-        int rr = Math.round((color & 255) * (.6f + red) / max);
-        int gg = Math.round((color >> 8 & 255) * (.6f + green) / max);
-        int bb = Math.round((color >> 16 & 255) * (.6f + blue) / max);
-        return color & 0xFF000000 | rr | gg << 8 | bb << 16;
-    }
-    public static int modulate(int color, int r, int g, int b, float sky, int canonical) {
-        float ambient = .6f + sky, max = ambient + Math.max(canonical, Math.max(r, Math.max(g, b)));
-        int red = Math.round((color & 255) * (ambient + r) / max);
-        int green = Math.round((color >> 8 & 255) * (ambient + g) / max);
-        int blue = Math.round((color >> 16 & 255) * (ambient + b) / max);
-        return color & 0xFF000000 | red | green << 8 | blue << 16;
     }
 
 }

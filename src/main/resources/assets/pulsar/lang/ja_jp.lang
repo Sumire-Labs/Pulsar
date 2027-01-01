@@ -23,7 +23,6 @@ pulsar.options.lighting_mode.SCALAR=SCALAR
 pulsar.options.lighting_mode.RGB=RGB
 pulsar.options.rgb_blend_mode=RGBブレンドモード
 pulsar.options.rgb_blend_mode.tooltip=色付きのブロック光と天空光を画面上でどう混ぜるかを選びます。すぐに反映され、RGBモードでのみ有効です。ゲーム上の明るさは変わりません。
-pulsar.options.rgb_blend_mode.LEGACY=レガシー
 pulsar.options.rgb_blend_mode.MAXIMUM=最大値
 pulsar.options.rgb_blend_mode.ADDITIVE=加算
 pulsar.options.rgb_blend_mode.SQUARED_WEIGHT=二乗重み

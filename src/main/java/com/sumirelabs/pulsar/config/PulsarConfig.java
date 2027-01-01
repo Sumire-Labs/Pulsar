@@ -98,7 +98,6 @@ public class PulsarConfig {
 
     @Config.Comment({"Client RGB blend: MAXIMUM, ADDITIVE, SQUARED_WEIGHT, LINEAR_WEIGHT, OKLAB or VIVID.",
         "MAXIMUM uses the brightest value per channel; full daylight stays neutral around colored sources.",
-        "LEGACY retains the original prototype appearance for comparisons.",
         "Applies in-game without a restart; existing terrain is rebuilt when the mode changes.",
         "Ignored in SCALAR mode. This client blend setting does not change gameplay brightness."}) public static volatile com.sumirelabs.pulsar.rgb.RgbTintBlendMode rgbBlendMode = com.sumirelabs.pulsar.rgb.RgbTintBlendMode.SQUARED_WEIGHT;
 

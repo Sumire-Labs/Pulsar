@@ -2,8 +2,8 @@
  * Adapted from GTNewHorizons/SuperNova TintBlendMode.java
  * Reference commit: 22d8559c3064d77d115e58523c58cde824f4e214
  * https://github.com/GTNewHorizons/SuperNova
- * Pulsar adaptations: lazy OkLab table, canonical brightness attenuation,
- * allocation-free ABGR application and prototype compatibility mode.
+ * Pulsar adaptations: lazy OkLab table, canonical brightness attenuation
+ * and allocation-free ABGR application.
  */
 package com.sumirelabs.pulsar.rgb;
 
@@ -13,19 +13,6 @@ package com.sumirelabs.pulsar.rgb;
  *
  */
 public enum RgbTintBlendMode {
-
-    /** Original Pulsar prototype formula, retained for comparisons. */
-    LEGACY {
-
-        @Override
-        protected void computeTintImpl(float br, float bg, float bb, float sr, float sg, float sb, float[] out) {
-            float max = .6f + Math.max(br + sr, Math.max(bg + sg, bb + sb));
-            out[0] = (.6f + br + sr) / max;
-            out[1] = (.6f + bg + sg) / max;
-            out[2] = (.6f + bb + sb) / max;
-        }
-
-    },
 
     MAXIMUM {
 
@@ -230,7 +217,7 @@ public enum RgbTintBlendMode {
     }
     /** Currently active blend mode. Changed at runtime via keybind or config. */
 
-    public static volatile RgbTintBlendMode current = LEGACY;
+    public static volatile RgbTintBlendMode current = SQUARED_WEIGHT;
 
     /**
      * SuperNova's vanilla brightness curve controls dim-hue softening.
@@ -273,21 +260,13 @@ public enum RgbTintBlendMode {
     }
     public int tintAbgr(int color, float r, float g, float b, float canonical,
         int sr, int sg, int sb, int skyCanonical, float skyScale) {
-        float red = r + sr * skyScale, green = g + sg * skyScale, blue = b + sb * skyScale;
-        float scalar = canonical + skyCanonical * skyScale;
-        if (this == LEGACY) {
-            float max = .6f + Math.max(scalar, Math.max(red, Math.max(green, blue)));
-            return color & 0xFF000000 | Math.round((color & 255) * (.6f + red) / max)
-                | Math.round((color >>> 8 & 255) * (.6f + green) / max) << 8
-                | Math.round((color >>> 16 & 255) * (.6f + blue) / max) << 16;
-        }
         // Vanilla and SuperNova subtract the time-of-day darkening from each
         // sky component. Scaling kept weak filtered skylight alive at night.
         float skyDarkening = 15f - 15f * skyScale;
         float skyRed = Math.max(0, sr - skyDarkening);
         float skyGreen = Math.max(0, sg - skyDarkening);
         float skyBlue = Math.max(0, sb - skyDarkening);
-        scalar = canonical + Math.max(0, skyCanonical - skyDarkening);
+        float scalar = canonical + Math.max(0, skyCanonical - skyDarkening);
         float[] tint = Scratch.TINT.get();
         computeTint(r, g, b, skyRed, skyGreen, skyBlue, tint);
         // Compare each lane's RGB peak to its own canonical brightness. Taking

@@ -14,7 +14,7 @@ Choose between a conventional, non-colored SCALAR mode like Starlight and a full
 ## Features
 
 - RGB colored lighting: Calculates block light and sky light per RGB channel. It reflects the color of each light source and of light that has passed through blocks such as stained glass.
-  - Seven RGB blend modes: additive, squared weight, linear weight, OkLab, vivid, MAXIMUM and LEGACY.
+  - Six RGB blend modes: additive, squared weight, linear weight, OkLab, vivid and maximum.
 - SCALAR mode: Conventional, non-colored lighting, the same as Starlight.
 - Dynamic lights: Held or dropped light-emitting blocks and lava buckets give off light, as do burning mobs and players. Walls and stained glass are taken into account, and there is no limit on the number of light sources. Choose between visual-only light and light that also affects gameplay such as mob spawning.
 - Asynchronous and parallel processing: Runs server-side light propagation on separate worker threads. The number of threads is configurable.
