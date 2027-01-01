@@ -217,7 +217,7 @@ public enum RgbTintBlendMode {
     }
     /** Currently active blend mode. Changed at runtime via keybind or config. */
 
-    public static volatile RgbTintBlendMode current = SQUARED_WEIGHT;
+    public static volatile RgbTintBlendMode current = ADDITIVE;
 
     /**
      * SuperNova's vanilla brightness curve controls dim-hue softening.

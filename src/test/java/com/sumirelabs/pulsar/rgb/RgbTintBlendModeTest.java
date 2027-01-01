@@ -6,9 +6,17 @@ package com.sumirelabs.pulsar.rgb;
 
 import org.junit.jupiter.api.Test;
 
+import com.sumirelabs.pulsar.config.PulsarConfig;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class RgbTintBlendModeTest {
+
+    @Test
+    void additiveIsTheDefaultAndActiveBeforeTheFirstClientTick() {
+        assertSame(RgbTintBlendMode.ADDITIVE, PulsarConfig.rgbBlendMode);
+        assertSame(RgbTintBlendMode.ADDITIVE, RgbTintBlendMode.current);
+    }
 
     @Test
     void absorbedPrimariesStayAbsentAcrossLightLevelsAndMaterialColors() {
